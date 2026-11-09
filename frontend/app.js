@@ -547,9 +547,15 @@
     const row = status.latest;
     if (!status.active) setConnection(status.error ? "error" : "", status.error ? t("status_connection_error", "Connection error") : t("status_disconnected", "Disconnected"), status.error || t("status_acquisition_stopped", "Acquisition stopped"));
     else if (!row) setConnection("waiting", t("status_connected_waiting", "Connected · Waiting for data"), status.quality_detail);
-    // This firmware streams eight FSR voltages without an IMU. Treat a finite
-    // F0 voltage as live data instead of waiting for BNO080 calibration.
-    else if (Number.isFinite(row.F0_V)) setConnection("live", status.source === "demo" ? t("status_demo_live", "Demo · Live") : t("status_connected_source", "Connected · {source}", { source: status.source.toUpperCase() }), status.quality_detail);
+    // This firmware streams nine ADC channels (eight FSR pads plus the sEMG on
+    // GPIO 12). This page shows the eight FSR pads only; the sEMG waveform
+    // lives on the Pressure Distribution page. Treat a finite F-series voltage
+    // as live data instead of waiting for BNO080 calibration.
+    let fsrLive = false;
+    for (let index = 0; index < FSR_COUNT; index += 1) {
+      if (Number.isFinite(row?.[`F${index}_V`])) { fsrLive = true; break; }
+    }
+    if (fsrLive) setConnection("live", status.source === "demo" ? t("status_demo_live", "Demo · Live") : t("status_connected_source", "Connected · {source}", { source: status.source.toUpperCase() }), status.quality_detail);
     else if (!status.calibrated || !row.attitude_reliable) setConnection("waiting", status.source === "demo" ? t("status_demo_preview", "Demo · Live preview") : t("status_connected_preview", "Connected · Live preview"), status.quality_detail);
     else setConnection("live", status.source === "demo" ? t("status_demo_live", "Demo · Live") : t("status_connected_source", "Connected · {source}", { source: status.source.toUpperCase() }), status.quality_detail);
     if (status.active && elements.source.value !== status.source) {

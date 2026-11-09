@@ -139,7 +139,7 @@ class Device(core.Acquisition):
                 write_json(folder / 'metadata.json', dict(
                     connection=self.config, board_id=self.board_id,
                     note=note, started_at_utc=datetime.now(timezone.utc).isoformat(),
-                    session_elapsed_ms=self.elapsed(), fsr_channels=8, adc_voltage_v=core.ADC_VCC,
+                    session_elapsed_ms=self.elapsed(), fsr_channels=core.FSR_COUNT, adc_voltage_v=core.ADC_VCC,
                     initial_processor_state=vars(self.motion), parser_prefix_bytes=len(prefix),
                     protocol='V3 legacy / V4 samples with optional raw IMU + V5 SH-2 events',
                     clock_note='PC arrival timestamps share a clock; the ESP32 clock is independent.',

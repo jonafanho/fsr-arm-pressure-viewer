@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title data-i18n="page_title">8-Channel FSR Real-Time Acquisition · ESP32-WROOM-32E</title>
+  <title data-i18n="page_title">9-Channel FSR Real-Time Acquisition · ESP32-WROOM-32E</title>
   <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="duo.css">
   <script src="analysis.js?v=20261103-analysis" defer></script>
-  <script src="duo.js?v=20261103-analysis" defer></script>
+  <script src="duo.js?v=20261109-semg" defer></script>
 </head>
 <body>
   <main class="duo-shell">
     <header class="duo-header">
-      <div><p class="eyebrow">ESP32-WROOM-32E / NODEMCU-32 / 8 FSR</p><h1 id="mainTitle" data-i18n="device_title">8-Channel FSR Real-Time Acquisition</h1>
+      <div><p class="eyebrow">ESP32-WROOM-32E / NODEMCU-32 / 9 FSR</p><h1 id="mainTitle" data-i18n="device_title">9-Channel FSR Real-Time Acquisition</h1>
       <div class="language-selector">
         <select id="languageSelect" aria-label="Language">
           <option value="en" selected>English</option>
@@ -31,7 +31,7 @@
       <div class="session-controls"><button id="reconnect" data-i18n="reconnect_button" class="secondary">Connect / Reconnect Board</button><span id="quickStatus" role="status" data-i18n="checking_connection">Checking connection</span></div>
       <p data-i18n="usb_hint">USB: plug in the cable and click the button above. The service automatically selects the CH340 port; you can also choose it under “Connection, Readings &amp; Waveform”. Baud rate: 921600; this firmware does not use Wi-Fi.</p>
       <button id="downloadLatest" data-i18n="download_text" class="secondary" disabled>Download Current Session (ZIP)</button>
-      <p data-i18n="download_hint">The download contains raw ADC values, voltages, timestamps and recording notes for all 8 FSR channels. It usually goes to your Downloads folder; if the browser asks, choose Download. The local originals remain.</p>
+      <p data-i18n="download_hint">The download contains raw ADC values, voltages, timestamps and recording notes for all 9 channels (eight FSR pads plus the sEMG). It usually goes to your Downloads folder; if the browser asks, choose Download. The local originals remain.</p>
       <details><summary data-i18n="recordings_header">View &amp; Download All Recordings</summary><button id="refreshRecordings" data-i18n="refresh_recordings" class="secondary">Refresh Recordings List</button><div id="recordingsList" data-i18n="loading">Loading…</div></details>
       <p id="message" role="status" data-i18n="message_connect_prompt">Connect the FSR board below. One recording button, one CSV/ZIP per session.</p>
       <p id="recordPath" class="path" data-i18n="record_path">Recordings are stored in the local data folder.</p>
@@ -94,6 +94,18 @@
       <div class="pressure-legend">
         <span data-i18n="pressure_legend_low">Low Voltage</span><div class="pressure-scale"><div class="pressure-gradient" aria-hidden="true"></div><div class="pressure-ticks"><span>0 V</span><span id="pressureMid">1.65 V</span><span id="pressureMax">3.30 V</span></div></div><span data-i18n="pressure_legend_high">High Voltage</span>
       </div>
+      <section class="semg-live" aria-label="sEMG live waveform">
+        <div class="panel-head">
+          <div><p class="eyebrow" data-i18n="eyebrow_live_waveforms">LIVE WAVEFORMS</p><h2 data-i18n="semg_chart_title">sEMG Signal Waveform</h2></div>
+          <span data-i18n="semg_chart_note">GPIO 12 · ADC2_5 · 100 ms refresh</span>
+        </div>
+        <div class="semg-meta">
+          <span data-i18n="semg_voltage_label">sEMG Voltage</span>
+          <strong id="semgVoltage">—</strong>
+          <small id="semgState" data-i18n="pressure_state">Waiting for data</small>
+        </div>
+        <canvas id="semgChart" class="chart semg-chart" width="1200" height="260" role="img" aria-label="sEMG live waveform"></canvas>
+      </section>
       <div class="pressure-summaries">
         <article><span data-i18n="pressure_peak">Peak Pressure Pad</span><strong id="pressurePeak">—</strong><small id="pressureDetail" data-i18n="pressure_detail">Waiting for data</small></article>
       </div>
@@ -135,7 +147,7 @@
         <div id="analysisSummary" class="analysis-summary"></div>
         <div class="analysis-chart-header">
           <div id="analysisLegend" class="analysis-legend"></div>
-          <p class="analysis-chart-hint" data-i18n="analysis_chart_hint">Hover the chart for values; hover a peak marker for min/max. Peak markers come from the maximum across all 8 channels.</p>
+          <p class="analysis-chart-hint" data-i18n="analysis_chart_hint">Hover the chart for values; hover a peak marker for min/max. Peak markers come from the maximum across all 9 channels.</p>
         </div>
         <div class="analysis-chart-wrap">
           <canvas id="analysisChart" class="analysis-chart" width="1200" height="380" tabindex="0" aria-label="FSR recording chart"></canvas>

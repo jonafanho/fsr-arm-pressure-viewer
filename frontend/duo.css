@@ -68,6 +68,13 @@
 .pressure-summaries small { color:#81909e; font-size:11px; }
 .pressure-notice { margin:18px 0 0; color:#607d79; font-size:12px; line-height:1.6; }
 .pressure-footnote { padding-top:14px; border-top:1px solid #edf1f5; margin:12px 0 0; font-size:11px; color:#82909f; line-height:1.7; }
+.semg-live { margin-top:24px; padding-top:22px; border-top:1px solid #edf1f5; }
+.semg-live .panel-head { align-items:flex-start; margin-bottom:12px; }
+.semg-live h2 { font-size:20px; letter-spacing:-.4px; }
+.semg-meta { display:flex; align-items:baseline; flex-wrap:wrap; gap:10px; margin-bottom:10px; color:#6c7d8f; font-size:12px; }
+.semg-meta strong { color:#253e56; font-size:22px; font-variant-numeric:tabular-nums; letter-spacing:-.5px; }
+.semg-meta small { color:#81909e; font-size:11px; }
+.semg-chart { width:100%; height:260px; background:#fff; border:1px solid #e4eaf1; border-radius:12px; }
 @media(min-width:1500px) { .pressure-panel { max-width:1600px; margin:0 auto; } }
 @media(max-width:850px) { .pressure-panel { padding:22px 18px; } .pressure-heading h2 { font-size:21px; } .pressure-cell { min-height:76px; } .pressure-wrist-rest { padding:17px 12px; border-radius:25px; } .pressure-pads { grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; } }
 @media(max-width:600px) {

@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 
-function page() {
+function page(fetchImpl = async () => ({ ok: true, json: async () => ({}) })) {
   const nodes = {};
   for (const [, id] of fs.readFileSync(path.join(root, 'index.html'), 'utf8').matchAll(/id="([^"]+)"/g)) {
     const classes = new Set();
@@ -17,10 +17,10 @@ function page() {
   const storage = new Map();
   const context = vm.createContext({ document: { getElementById: id => nodes[id], querySelectorAll: () => [], querySelector: () => null, documentElement: {} },
     console, Date, AbortSignal, setTimeout() {}, setInterval() {}, Event: class {},
-    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    fetch: fetchImpl,
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } });
   const source = fs.readFileSync(path.join(root, 'duo.js'), 'utf8').replace('void tick();',
-    'globalThis.testMap = { model: FSRPressureMap, renderPressure, render, showView };');
+    'globalThis.testMap = { model: FSRPressureMap, renderPressure, render, showView, pollSemg };');
   vm.runInContext(source, context);
   return { ...context.testMap, nodes };
 }
@@ -120,4 +120,28 @@ test('recorded data view is reachable and keeps the session controls usable', ()
   assert.ok(nodes.analysisChoose.listeners.click);
   assert.ok(nodes.analysisFile.listeners.change);
   assert.ok(nodes.analysisDrop.listeners.drop);
+});
+
+test('the pressure page plots the sEMG channel from the live row ring', async () => {
+  const now = Date.now();
+  const payload = { generation: 1, active: true, cursor_dropped: false,
+    latest: { index: 11, pc_elapsed_ms: 1000, pc_epoch_ms: now, F8_V: 1.234 },
+    rows: [
+      { index: 10, pc_elapsed_ms: 990, F8_V: 1.2 },
+      { index: 11, pc_elapsed_ms: 1000, F8_V: 1.234 },
+    ] };
+  const requested = [];
+  const { render, pollSemg, nodes } = page(async (url) => {
+    requested.push(String(url));
+    if (String(url).includes('public/loc/')) return { ok: true, json: async () => ({}) };
+    if (String(url).includes('/api/recordings')) return { ok: true, json: async () => ({ recordings: [] }) };
+    return { ok: true, json: async () => payload };
+  });
+  render({ device: { active: true, source: 'usb', generation: 1, input_rate_hz: 100,
+    latest: { index: 10, pc_elapsed_ms: 990, pc_epoch_ms: now, F8_V: 1.2 } },
+  elapsed_ms: 0, path: '', recording: false });
+  await pollSemg();
+  assert.equal(nodes.semgVoltage.textContent, '1.234 V');
+  assert.match(nodes.semgState.textContent, /Live data/);
+  assert.ok(requested.some(url => url.includes('device/status?after=10')));
 });

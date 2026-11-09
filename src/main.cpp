@@ -1,23 +1,26 @@
 /*
  * ESP32-WROOM-32E / NodeMCU-32 V1.3 (30-pin)
- * Eight FSR channels -> V3 144-byte frames -> Python acquisition service.
+ * Nine channels -> V3 144-byte frames -> Python acquisition service.
  *
- * Wiring, all eight channels on pins exposed by that board:
+ * Wiring, all nine channels on pins exposed by that board:
  *   F0..F3 ADC1: GPIO 32, 33, 34, 35
  *   F4..F7 ADC2: GPIO 25, 26, 27, 13
+ *   F8  sEMG : GPIO 12 (ADC2 channel 5)
  *
- * None of these eight pins is a boot-strapping pin, so a pad that happens to
- * be pressed during power-up or flashing cannot change the boot mode or the
- * flash rail. GPIO 25, 26, 27 and 13 are ADC2, which only converts while Wi-Fi
- * and Bluetooth are off. This firmware never starts the radio: the board
- * streams over USB serial at 921600 baud, matching frontend/core.py.
+ * GPIO 25, 26, 27 and 13 are ADC2, which only converts while Wi-Fi and
+ * Bluetooth are off, and GPIO 12 is ADC2 channel 5, so this ADC2 block stays
+ * free while the radio is off. GPIO 12 is also the MTDI strapping pin: at
+ * power-up it selects the flash rail, so the sEMG output must not hold it high
+ * during reset. Keep the sensor powered from the same 3.3 V rail and do not
+ * press anything on it while flashing. This firmware never starts the radio:
+ * the board streams over USB serial at 921600 baud, matching frontend/core.py.
  *
  * No OLED is fitted on this build; the browser UI is the display.
  */
 #include <Arduino.h>
 
-static const uint8_t FSR_COUNT = 8;
-static const uint8_t FSR_PINS[FSR_COUNT] = {32, 33, 34, 35, 25, 26, 27, 13};
+static const uint8_t FSR_COUNT = 9;
+static const uint8_t FSR_PINS[FSR_COUNT] = {32, 33, 34, 35, 25, 26, 27, 13, 12};
 static const uint8_t OVERSAMPLE = 4;
 static const uint32_t SAMPLE_PERIOD_US = 10000;  // 100 Hz
 static const uint32_t SERIAL_BAUD = 921600;
@@ -42,7 +45,7 @@ struct V3Frame {
   uint16_t ages_ms[5];
   uint8_t sequences[5];
   uint8_t diagnostic_code;
-  uint16_t fsr[16];       // first 8 channels are used
+  uint16_t fsr[16];       // first 9 channels are used (F0..F7 FSR + F8 sEMG)
   uint32_t crc32;         // CRC32/IEEE over bytes 2..139
 };
 #pragma pack(pop)
@@ -113,7 +116,7 @@ void loop() {
   frame.raw_time_us = micros();
   frame.reset_count = 1;
   // IMU reports are deliberately marked unavailable. The pressure map and FSR
-  // waveform only need fsr[0..7]; the remaining bytes keep the V3 layout valid.
+  // waveform only need fsr[0..8]; the remaining bytes keep the V3 layout valid.
   frame.fresh_mask = 0;
   for (uint8_t i = 0; i < 5; ++i) {
     frame.statuses[i] = 0;

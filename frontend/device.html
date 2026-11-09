@@ -116,9 +116,9 @@
       </section>
 
       <footer class="muted" data-i18n="footer_note">
-        8 FSR channels are sampled by the ESP32-WROOM-32E ADC and sent over USB serial at 921600 baud. FSR voltage = ADC / 4095 × 3.3 V. GPIO 32/33/34/35 are ADC1; GPIO 25/26/27/13 are ADC2. This firmware does not use Wi-Fi, so ADC2 is available. Recording and ZIP export are handled by the local Python service.
+        Eight FSR pads are sampled by the ESP32-WROOM-32E ADC and sent over USB serial at 921600 baud. FSR voltage = ADC / 4095 × 3.3 V. GPIO 32/33/34/35 are ADC1; GPIO 25/26/27/13 are ADC2. This firmware does not use Wi-Fi, so ADC2 is available. The sEMG channel on GPIO 12 (ADC2 channel 5) is shown on the Pressure Distribution page. Recording and ZIP export are handled by the local Python service.
       </footer>
     </main>
-    <script src="./app.js?v=20261103-i18n" defer></script>
+    <script src="./app.js?v=20261109-semg" defer></script>
   </body>
 </html>

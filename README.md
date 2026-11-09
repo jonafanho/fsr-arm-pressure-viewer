@@ -1,6 +1,6 @@
 # FSR 双侧腕托采集与受压分布
 
-ESP32-C3 Super Mini 双板前端：实时显示 BNO080 与 8 路 FSR 数据，按次录制，支持下载 ZIP。受压分布视图按实际贴片顺序显示左右两组 **F0 → F1 → F3 → F4**。
+ESP32-C3 Super Mini 双板前端：实时显示 BNO080 与 9 路 FSR（F0–F8，其中 F8 为 sEMG 传感器，接 GPIO 12 / ADC2_5）数据，按次录制，支持下载 ZIP。受压分布视图按实际贴片顺序显示左右两组 **F0 → F1 → F3 → F4**。
 
 - `frontend/`：连接硬件的本地采集程序，Python + 原生 HTML/CSS/JavaScript。
 - `demo/`：无需硬件的交互式演示，全部电压为模拟数据。
@@ -74,7 +74,7 @@ python3 -m venv .venv
 ```sh
 cd frontend
 .venv/bin/python -m unittest discover -s tests -v
-node --test tests/test_app.cjs tests/test_pressure_map.cjs
+node --test tests/test_app.cjs tests/test_pressure_map.cjs tests/test_analysis.cjs
 ```
 
 Node.js 仅用于运行页面逻辑检查，日常运行不需要安装。

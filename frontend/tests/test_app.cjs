@@ -30,7 +30,7 @@ function loadPage() {
   const source = fs.readFileSync(path.join(root, "app.js"), "utf8");
   assert.ok(source.includes("  start();"));
   vm.runInContext(source.replace("  start();",
-    "  globalThis.ui = { api, createMetrics, updateStatusUi, ingest, plotPoints, state, metricNodes, reportNodes, CHARTS };"), context);
+    "  globalThis.ui = { api, createMetrics, updateStatusUi, ingest, plotPoints, state, metricNodes, reportNodes, CHARTS, FSR_CHART };"), context);
   context.ui.createMetrics();
   return { ui: context.ui, nodes, calls };
 }
@@ -77,6 +77,16 @@ test('disabled IMU reports take no space while FSR ADC remains visible', () => {
   ui.updateStatusUi(snapshot);
   assert.equal(ui.metricNodes.raw_fsr2_adc.textContent, 'ADC 2481');
   assert.equal(nodes['metric-report_status'].textContent, '2 / 3 / 3 / 0');
+});
+
+test('the monitor waveform plots only the eight FSR pads', () => {
+  const {ui, nodes} = loadPage();
+  assert.equal(ui.FSR_CHART.series.length, 8);
+  assert.deepEqual(Array.from(ui.FSR_CHART.series, series => series.key), [
+    'F0_V', 'F1_V', 'F2_V', 'F3_V', 'F4_V', 'F5_V', 'F6_V', 'F7_V',
+  ]);
+  assert.equal(ui.metricNodes.F8_V, undefined);
+  assert.equal(ui.metricNodes.raw_fsr8_adc, undefined);
 });
 
 test('unreliable velocity is numeric in metrics and waveform, with a warning', () => {

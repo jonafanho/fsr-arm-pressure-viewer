@@ -34,7 +34,7 @@ except ImportError:  # The demo remains usable without pyserial.
 
 from protocol import Parser, encode_demo, EXTRA_FIELDS
 
-FSR_COUNT = 8
+FSR_COUNT = 9
 ADC_MAX = 4095.0
 ADC_VCC = 3.3
 GRAVITY = 9.80665
@@ -1072,7 +1072,7 @@ class Acquisition:
         if latest is None:
             return "Waiting for a valid V3/V4 frame"
         if latest.get("fsr_only"):
-            return "8 FSR live; this firmware does not stream IMU reports"
+            return f"{FSR_COUNT} FSR live; this firmware does not stream IMU reports"
         code = latest.get("bno_diagnostic_code")
         if code == 2:
             return "BNO080 not detected; check SPI wiring and interface mode"

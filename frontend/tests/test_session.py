@@ -57,14 +57,14 @@ def raw(sample=1):
     return decode_frame(encode_demo(sample))
 
 
-def fsr_only(sample=1, values=(100, 200, 300, 400, 500, 600, 700, 800)):
-    """Mirror the ESP32 eight-FSR firmware frame (no IMU reports)."""
+def fsr_only(sample=1, values=(100, 200, 300, 400, 500, 600, 700, 800, 250)):
+    """Mirror the ESP32 nine-channel firmware frame (no IMU reports)."""
     frame = bytearray(144)
     struct.pack_into('<2sBBHIII', frame, 0, b'\xa5\x5a', 3, 0x0D, 134,
                      sample, sample * 10000, 1)
     for index in range(5):
         struct.pack_into('<H', frame, 92 + 2*index, 0xFFFF)
-    struct.pack_into('<16H', frame, 108, *(list(values) + [0] * 8))
+    struct.pack_into('<16H', frame, 108, *(list(values) + [0] * (16 - len(values))))
     return crc(frame)
 
 
@@ -145,10 +145,10 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(extra['fsr7_adc0'], 1007)
         self.assertEqual(extra['wifi_packets_dropped'], 3)
 
-    def test_fsr_only_frame_populates_all_eight_channels_without_imu_faults(self):
+    def test_fsr_only_frame_populates_all_nine_channels_without_imu_faults(self):
         row = Parser().push(fsr_only(3))[0]
         self.assertTrue(row['fsr_only'])
-        self.assertEqual(row['fsr_raw'], [100, 200, 300, 400, 500, 600, 700, 800])
+        self.assertEqual(row['fsr_raw'], [100, 200, 300, 400, 500, 600, 700, 800, 250])
         with tempfile.TemporaryDirectory() as directory:
             device = Device(directory)
             device.active = True
@@ -161,7 +161,9 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(latest['fsr_only'])
         self.assertAlmostEqual(latest['F0_V'], 100 / 4095 * 3.3)
         self.assertAlmostEqual(latest['F7_V'], 800 / 4095 * 3.3)
-        self.assertIn('8 FSR live', snapshot['quality_detail'])
+        self.assertAlmostEqual(latest['F8_V'], 250 / 4095 * 3.3)
+        self.assertEqual(latest['raw_fsr8_adc'], 250)
+        self.assertIn('9 FSR live', snapshot['quality_detail'])
 
 
 class VelocityTests(unittest.TestCase):

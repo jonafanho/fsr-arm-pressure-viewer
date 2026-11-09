@@ -38,6 +38,9 @@ const FSRPressureMap = (() => {
   let busy = false, snapshot = null, notice = '', noticeUntil = 0;
   let pressureRange = 3.3, activeView = 'pressure';
   const pressureEnabled = Boolean($('pressureView'));
+  const semgEnabled = Boolean($('semgChart'));
+  const SEMG_CHANNEL = 8, SEMG_WINDOW_SECONDS = 10, SEMG_COLOR = '#b5179e';
+  let semgCanvas = null, semgPoints = [], semgCursor = 0, semgGeneration = null, semgWindowEndMs = 0;
   const analysisEnabled = Boolean($('analysisView'));
   const VIEWS = ['pressure', 'monitor', 'analysis'];
   const ANALYSIS_SENSITIVITIES = [0.04, 0.08, 0.18];
@@ -95,6 +98,7 @@ const FSRPressureMap = (() => {
       syncLanguageToFrame();
       if (snapshot) render(snapshot);
       renderPressure(snapshot);
+      if (semgEnabled) drawSemg();
       renderAnalysis();
       void listRecordings();
     } catch (error) {
@@ -203,6 +207,151 @@ const FSRPressureMap = (() => {
     renderPressure(null);
     // Clear stale colours even while a stalled HTTP request is awaiting timeout.
     setInterval(() => renderPressure(snapshot), 500);
+  }
+
+  function semgStatusLabel(device, row) {
+    if (!device) return t('state_service', 'Local service unavailable');
+    if (!device.active) return t('state_disconnected', 'Disconnected');
+    if (!row) return t('state_waiting', 'Waiting for samples');
+    if (Number.isFinite(row.pc_epoch_ms) && (Date.now() - row.pc_epoch_ms > 1500 || Date.now() - row.pc_epoch_ms < -1000)) return t('state_stale', 'Data stale');
+    return device.source === 'demo' ? t('state_demo', 'Simulated data · not measured') : t('state_live', 'Live data');
+  }
+
+  // Live sEMG trace on the pressure page. It reads the same F8 channel as the
+  // recorded CSV, but polls the row ring so the 100 Hz samples are plotted
+  // instead of only the single latest value.
+  function drawSemg() {
+    const canvas = semgCanvas;
+    if (!canvas || typeof canvas.getContext !== 'function') return;
+    const width = Math.max(320, canvas.clientWidth || 900);
+    const height = Math.max(180, canvas.clientHeight || 260);
+    const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+    const context = canvas.getContext('2d');
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, width, height);
+
+    const left = 52, right = width - 14, top = 16, bottom = height - 30;
+    const now = semgWindowEndMs;
+    const points = semgWindowEndMs
+      ? semgPoints.filter(point => point.t >= now - SEMG_WINDOW_SECONDS * 1000 && point.t <= now)
+      : [];
+    const values = points.map(point => point.v);
+    let minimum = values.length ? Math.min(...values) : 0;
+    let maximum = values.length ? Math.max(...values) : 3.3;
+    if (maximum - minimum < 0.2) {
+      const middle = (maximum + minimum) / 2;
+      minimum = Math.max(0, Math.min(middle - 0.1, 3.3 - 0.2));
+      maximum = minimum + 0.2;
+    } else {
+      const padding = (maximum - minimum) * 0.12;
+      minimum = Math.max(0, minimum - padding);
+      maximum = Math.min(3.3, maximum + padding);
+      if (maximum <= minimum) maximum = minimum + 0.1;
+    }
+    const xAt = value => left + (value + SEMG_WINDOW_SECONDS) / SEMG_WINDOW_SECONDS * (right - left);
+    const yAt = value => bottom - (value - minimum) / (maximum - minimum) * (bottom - top);
+
+    context.font = '11px Segoe UI, sans-serif';
+    context.lineWidth = 1;
+    context.textAlign = 'right';
+    for (let index = 0; index <= 4; index += 1) {
+      const ratio = index / 4;
+      const y = bottom - ratio * (bottom - top);
+      const value = minimum + ratio * (maximum - minimum);
+      context.strokeStyle = '#edf1f5';
+      context.beginPath(); context.moveTo(left, y); context.lineTo(right, y); context.stroke();
+      context.fillStyle = '#778497';
+      context.fillText(value.toFixed(2), left - 7, y + 4);
+    }
+    context.textAlign = 'center';
+    for (let index = 0; index <= 5; index += 1) {
+      const value = -SEMG_WINDOW_SECONDS + index * SEMG_WINDOW_SECONDS / 5;
+      const x = xAt(value);
+      context.strokeStyle = '#f1f4f7';
+      context.beginPath(); context.moveTo(x, top); context.lineTo(x, bottom); context.stroke();
+      context.fillStyle = '#778497';
+      context.fillText(`${value.toFixed(0)}s`, x, height - 9);
+    }
+    context.save();
+    context.translate(12, (top + bottom) / 2);
+    context.rotate(-Math.PI / 2);
+    context.fillStyle = '#778497';
+    context.fillText('V', 0, 0);
+    context.restore();
+
+    context.strokeStyle = SEMG_COLOR;
+    context.lineWidth = 1.7;
+    context.beginPath();
+    let drawing = false;
+    for (const point of points) {
+      const x = xAt((point.t - now) / 1000);
+      const y = yAt(point.v);
+      if (!drawing) context.moveTo(x, y); else context.lineTo(x, y);
+      drawing = true;
+    }
+    context.stroke();
+    if (!points.length) {
+      context.fillStyle = '#8a96a6';
+      context.textAlign = 'center';
+      context.fillText(t('waiting_for_live_samples', 'Waiting for live samples'), (left + right) / 2, (top + bottom) / 2);
+    }
+  }
+
+  async function pollSemg() {
+    if (!semgEnabled || activeView !== 'pressure') return;
+    const device = snapshot?.device;
+    if (!device || !device.active) {
+      semgPoints = [];
+      semgWindowEndMs = 0;
+      $('semgVoltage').textContent = '—';
+      $('semgState').textContent = semgStatusLabel(device, null);
+      drawSemg();
+      return;
+    }
+    if (semgGeneration !== device.generation) {
+      semgGeneration = device.generation;
+      semgPoints = [];
+      semgCursor = Number.isFinite(device.latest?.index) ? device.latest.index : 0;
+      if (Number.isFinite(device.latest?.F8_V)) semgPoints.push({ t: device.latest.pc_elapsed_ms, v: device.latest.F8_V });
+    }
+    let result;
+    try { result = await api(`device/status?after=${semgCursor}`); }
+    catch { return; }
+    if (result.generation !== semgGeneration) {
+      semgGeneration = result.generation;
+      semgPoints = [];
+      semgCursor = Number.isFinite(result.latest?.index) ? result.latest.index : 0;
+    }
+    if (result.cursor_dropped) semgPoints = [];
+    for (const row of result.rows || []) {
+      if (!Number.isFinite(row.index) || row.index <= semgCursor) continue;
+      semgCursor = row.index;
+      const value = row[`F${SEMG_CHANNEL}_V`];
+      if (Number.isFinite(value) && value >= 0 && value <= 3.3 + 1e-6) semgPoints.push({ t: row.pc_elapsed_ms, v: value });
+    }
+    const latest = result.latest;
+    semgWindowEndMs = Number.isFinite(latest?.pc_elapsed_ms)
+      ? latest.pc_elapsed_ms
+      : (semgPoints[semgPoints.length - 1]?.t ?? semgWindowEndMs);
+    const cutoff = semgWindowEndMs - SEMG_WINDOW_SECONDS * 1000;
+    while (semgPoints.length && semgPoints[0].t < cutoff) semgPoints.shift();
+    const value = Number.isFinite(latest?.[`F${SEMG_CHANNEL}_V`]) ? latest[`F${SEMG_CHANNEL}_V`] : null;
+    $('semgVoltage').textContent = value === null ? '—' : `${value.toFixed(3)} V`;
+    $('semgState').textContent = semgStatusLabel(device, latest);
+    drawSemg();
+  }
+
+  function setupSemg() {
+    if (!semgEnabled) return;
+    semgCanvas = $('semgChart');
+    if (typeof window !== 'undefined') window.addEventListener('resize', drawSemg);
+    drawSemg();
   }
 
   function createAnalysisNode(tag, className, text) {
@@ -842,7 +991,7 @@ const FSRPressureMap = (() => {
     if (status.recording && !active) warnings.push(t('warning_disconnected', 'The board is disconnected; reconnect to continue saving a new segment.'));
     if (status.recording && active && !device.recording) warnings.push(t('warning_not_writing', 'The board is online but not writing; stop the recording, check the file error, then start again.'));
     $('message').textContent = Date.now() < noticeUntil ? notice : warnings.join(' ') ||
-      t('message_default', '8 FSR channels are acquired over USB serial. Click "Start Recording" to save; stop to download a ZIP.');
+      t('message_default', '9 FSR channels are acquired over USB serial. Click "Start Recording" to save; stop to download a ZIP.');
     $('message').className = Date.now() < noticeUntil || warnings.length ? 'error' : '';
     renderPressure(status);
   }
@@ -909,6 +1058,7 @@ const FSRPressureMap = (() => {
   $('reconnect').addEventListener('click',()=>action('device/reconnect',{}));
   void listRecordings();
   setupPressure();
+  setupSemg();
   setupAnalysis();
   const languageSelect = $('languageSelect');
   if (languageSelect) {
@@ -917,6 +1067,10 @@ const FSRPressureMap = (() => {
   }
   void loadLanguage(currentLanguage);
   document.querySelector?.('#monitorView iframe')?.addEventListener('load', syncLanguageToFrame);
-  async function tick() { await poll(); setTimeout(tick, pressureEnabled && activeView === 'pressure' ? 100 : 500); }
+  async function tick() {
+    await poll();
+    if (pressureEnabled && activeView === 'pressure') await pollSemg();
+    setTimeout(tick, pressureEnabled && activeView === 'pressure' ? 100 : 500);
+  }
   void tick();
 })();

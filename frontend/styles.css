@@ -75,7 +75,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .quality-warning, .status-grid strong.quality-warning { color: var(--amber); }
 .motion-notice { margin: 14px 0 0; font-size: 13px; line-height: 1.6; }
 .status-grid strong { white-space: normal; overflow-wrap: anywhere; }
-.force-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 9px; }
+.force-grid { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 9px; }
 .force-metric { display: grid; gap: 5px; padding: 12px 9px; border: 1px solid #e4eaf1; border-radius: 10px; text-align: center; background: #fafcfe; }
 .force-metric-label { color: #718096; font-size: 12px; }
 .force-metric strong { color: #1d314b; font-size: 17px; font-variant-numeric: tabular-nums; }

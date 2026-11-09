@@ -2,7 +2,8 @@
 
 V3 samples are 144 bytes, V4 samples are 344 bytes, and V5 events are 56 bytes.
 All are little endian and protected by CRC32/IEEE. The sample format keeps
-sixteen FSR slots for compatibility, although this hardware populates 0..7.
+sixteen FSR slots for compatibility, although this hardware populates 0..8:
+eight FSR pressure pads plus the sEMG channel on GPIO 12 (ADC2 channel 5).
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ FRAME_SIZE = 144
 CRC_OFFSET = 140
 FRAME_LENGTHS = {3: 144, 4: 344, 5: 56}
 RAW_NAMES = ('accel', 'gyro', 'mag')
+FSR_COUNT = 9
 EXTRA_FIELDS = [
     'protocol_version', 'board_id', 'device_time_raw_us', 'raw_config_mask', 'raw_seen_mask',
     'usb_packets_dropped', 'wifi_packets_dropped', 'event_queue_dropped', 'last_event_id',
@@ -24,8 +26,8 @@ EXTRA_FIELDS = [
     'raw_gyro_temperature_counts',
     *(f'raw_{name}_{suffix}' for name in RAW_NAMES
       for suffix in ('timestamp_us', 'receipt_us', 'age_ms', 'status', 'sequence', 'fresh')),
-    *(f'fsr{ch}_adc{j}' for ch in range(8) for j in range(5)),
-    *(f'fsr{ch}_sample_us' for ch in range(8)),
+    *(f'fsr{ch}_adc{j}' for ch in range(FSR_COUNT) for j in range(5)),
+    *(f'fsr{ch}_sample_us' for ch in range(FSR_COUNT)),
 ]
 
 
@@ -74,8 +76,8 @@ def decode_frame(frame: bytes) -> dict:
         "ages_ms": list(struct.unpack_from("<5H", frame, 92)),
         "sequences": list(frame[102:107]),
         "diagnostic_code": frame[107],
-        "fsr_raw": fsr_all[:8],
-        "reserved_fsr_raw": fsr_all[8:],
+        "fsr_raw": fsr_all[:FSR_COUNT],
+        "reserved_fsr_raw": fsr_all[FSR_COUNT:],
         "crc32": struct.unpack_from("<I", frame, len(frame) - 4)[0],
     }
     extra = {key: math.nan for key in EXTRA_FIELDS}
@@ -178,9 +180,9 @@ def encode_demo(sample_id: int, reset_count: int = 1) -> bytes:
     frame[102:107] = bytes([sample_id & 0xFF] * 5)
     frame[107] = 3
     fsr = []
-    for channel in range(8):
+    for channel in range(FSR_COUNT):
         phase = t * (1.2 + channel * 0.07) + channel * 0.55
         fsr.append(round(300 + channel * 55 + max(0.0, math.sin(phase)) * (850 - channel * 35)))
-    struct.pack_into("<16H", frame, 108, *(fsr + [0] * 8))
+    struct.pack_into("<16H", frame, 108, *(fsr + [0] * (16 - len(fsr))))
     struct.pack_into("<I", frame, CRC_OFFSET, zlib.crc32(frame[2:CRC_OFFSET]) & 0xFFFFFFFF)
     return bytes(frame)
