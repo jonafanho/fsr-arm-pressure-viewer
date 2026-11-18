@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title data-i18n="device_page_title">ESP32-WROOM-32 · 8 FSR Monitor</title>
+    <title data-i18n="device_page_title">ESP32-WROOM-32 · 18 FSR Monitor</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body class="device-monitor">
     <main class="app-shell">
       <header class="topbar panel-surface">
         <div>
-          <p class="eyebrow">ESP32-WROOM-32 / NODEMCU-32 / 8 FSR</p>
-          <h1 data-i18n="device_heading">8-Channel FSR Board</h1>
+          <p class="eyebrow">ESP32-WROOM-32 / NODEMCU-32 / 18 FSR + sEMG</p>
+          <h1 data-i18n="device_heading">18-Pad FSR Board + sEMG</h1>
           <p id="connectionText" class="muted" data-i18n="connection_waiting_service">Waiting for the local acquisition service.</p>
         </div>
         <div id="statusPill" class="status-pill" aria-live="polite">
@@ -79,7 +79,7 @@
       </section>
 
       <section class="panel panel-surface" aria-label="FSR readings">
-        <div class="panel-head"><div><p class="eyebrow" data-i18n="eyebrow_adc_voltage">ADC → VOLTAGE</p><h2 data-i18n="fsr_heading">FSR Pressure Sensor Readings</h2></div><span data-i18n="fsr_note">F0–F7 · force conversion disabled</span></div>
+        <div class="panel-head"><div><p class="eyebrow" data-i18n="eyebrow_adc_voltage">ADC → VOLTAGE</p><h2 data-i18n="fsr_heading">FSR Pressure Sensor Readings</h2></div><span data-i18n="fsr_note">L1–L9 · R1–R9 · sEMG · force conversion disabled</span></div>
         <div id="forceMetrics" class="force-grid"></div>
       </section>
 
@@ -111,14 +111,14 @@
       </section>
 
       <section class="panel panel-surface" aria-label="FSR chart">
-        <div class="panel-head"><div><p class="eyebrow" data-i18n="eyebrow_live_waveforms">LIVE WAVEFORMS</p><h2 data-i18n="fsr_chart_title">FSR Signal Waveform</h2></div><span>F<sub>0</sub>–F<sub>7</sub> (V)</span></div>
+        <div class="panel-head"><div><p class="eyebrow" data-i18n="eyebrow_live_waveforms">LIVE WAVEFORMS</p><h2 data-i18n="fsr_chart_title">FSR Signal Waveform</h2></div><span>L1–L9 · R1–R9 (V)</span></div>
         <div id="mechanicalCharts" class="chart-grid single-chart"></div>
       </section>
 
       <footer class="muted" data-i18n="footer_note">
-        Eight FSR pads are sampled by the ESP32-WROOM-32E ADC and sent over USB serial at 921600 baud. FSR voltage = ADC / 4095 × 3.3 V. GPIO 32/33/34/35 are ADC1; GPIO 25/26/27/13 are ADC2. This firmware does not use Wi-Fi, so ADC2 is available. The sEMG channel on GPIO 12 (ADC2 channel 5) is shown on the Pressure Distribution page. Recording and ZIP export are handled by the local Python service.
+        Eighteen FSR pads are sampled through two CD74HC4067 multiplexers by the ESP32-WROOM-32E ADC and sent over USB serial at 921600 baud. FSR voltage = ADC / 4095 × 3.3 V. The multiplexers share select GPIO 19/18/21/22 and feed ADC1 GPIO 34 (left grid) and GPIO 35 (right grid); the sEMG channel uses ADC1 GPIO 32. The sEMG waveform is shown on the Pressure Distribution page. Recording and ZIP export are handled by the local Python service.
       </footer>
     </main>
-    <script src="./app.js?v=20261109-semg" defer></script>
+    <script src="./app.js?v=20261118-18fsr" defer></script>
   </body>
 </html>

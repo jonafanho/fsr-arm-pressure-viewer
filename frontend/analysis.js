@@ -6,7 +6,7 @@
 const FSRRecording = (() => {
   "use strict";
 
-  const CHANNELS = 9;
+  const CHANNELS = 19;  // 18 FSR pads + sEMG
   const ADC_MAX = 4095;
   const DEFAULT_ADC_VOLTAGE = 3.3;
 

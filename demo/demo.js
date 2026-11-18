@@ -23,7 +23,7 @@
     for (const [sideIndex, slot] of ['A', 'B'].entries()) {
       const slice = values.slice(sideIndex * 4, sideIndex * 4 + 4);
       const peak = Math.max(...slice);
-      $('pressureState' + slot).textContent = `模拟数据 · ${scene === 'manual' ? '手动设置' : paused ? '已暂停' : '播放中'}`;
+      $('pressureState' + slot).textContent = `Simulated · ${scene === 'manual' ? 'manual' : paused ? 'paused' : 'playing'}`;
       $('pressureState' + slot).className = 'pressure-connection demo-label';
       channels.forEach((channel, index) => {
         const value = slice[index], paint = FSRPressureMap.color(value, maximum);
@@ -33,17 +33,17 @@
         tile.style.backgroundColor = paint.background;
         tile.style.color = paint.foreground;
         $(`voltage${slot}${channel}`).textContent = value.toFixed(3);
-        tile.setAttribute('aria-label', `${slot === 'A' ? '左侧' : '右侧'} F${channel}，模拟电压 ${value.toFixed(3)} V`);
+        tile.setAttribute('aria-label', `${slot === 'A' ? 'Left' : 'Right'} F${channel}, simulated voltage ${value.toFixed(3)} V`);
         $(`slider${slot}${channel}`).value = value.toFixed(2);
         $(`sliderValue${slot}${channel}`).textContent = `${value.toFixed(2)} V`;
       });
       const peaks = channels.filter((_, index) => slice[index] === peak);
       $('pressurePeak' + slot).textContent = `${peaks.map(c => 'F' + c).join(' / ')} · ${peak.toFixed(3)} V`;
-      $('pressureDetail' + slot).textContent = '浏览器生成的模拟电压 · 非真实采样';
+      $('pressureDetail' + slot).textContent = 'Browser-generated simulated voltage · not a real sample';
     }
     $('pressureNotice').textContent = values.some(value => value > maximum)
-      ? '部分模拟电压超过颜色上限，已显示最暖色；数值仍保留原值。可调高标尺。'
-      : '切换支撑场景，或用“手动调节”设置各片电压，观察颜色与布局的对应关系。';
+      ? 'Some simulated voltages exceed the colour maximum, so the warmest colour is shown; the numeric value is unchanged. Raise the scale to see the difference.'
+      : 'Switch scenarios, or use "Manual adjust" to set each pad and watch how colour maps to layout.';
   }
   function selectScene(next) {
     scene = next;
@@ -56,7 +56,7 @@
   buttons.forEach(button => button.addEventListener('click', () => selectScene(button.dataset.scene)));
   $('pauseDemo').addEventListener('click', () => {
     paused = !paused;
-    $('pauseDemo').textContent = paused ? '继续动画' : '暂停动画';
+    $('pauseDemo').textContent = paused ? 'Resume animation' : 'Pause animation';
     $('pauseDemo').setAttribute('aria-pressed', String(paused));
     draw();
   });

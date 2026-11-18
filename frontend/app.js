@@ -26,7 +26,7 @@
       const value = translations[node.dataset.i18nTitle];
       if (typeof value === "string") node.title = value;
     });
-    document.title = t("device_page_title", "ESP32-WROOM-32 · 8 FSR Monitor");
+    document.title = t("device_page_title", "ESP32-WROOM-32 · 18 FSR Monitor");
   }
 
   async function loadLanguage(lang) {
@@ -44,12 +44,18 @@
     }
   }
 
-  const FSR_COUNT = 8;
+  const FSR_PAD_COUNT = 18;
+  const FSR_COUNT = FSR_PAD_COUNT + 1;  // 18 pads + sEMG
   const MAX_BROWSER_ROWS = 7200;
   const MAX_PLOT_POINTS = 650;
   const CHART_INTERVAL_MS = 250;
   const AXIS_COLORS = { x: "#0f8b8d", y: "#e4572e", z: "#2e5aac", mag: "#f3a712" };
-  const FSR_COLORS = ["#5e60ce", "#118ab2", "#06a77d", "#e09f3e", "#d1495b", "#7b2cbf", "#3a86ff", "#ef476f"];
+  const FSR_COLORS = ["#c34f5f", "#0b7f8c", "#d89a25", "#4d8f6f", "#7d5aa5", "#2d7fb0", "#bd6a32", "#596b63",
+    "#9c4f8f", "#3f7f4f", "#b58a1f", "#5a6fb0", "#a05252", "#2f8f8f", "#8a6d3b", "#6a4f9c", "#4f8a5a", "#b0602f",
+    "#b5179e"];
+  const fsrLabel = (index) => index === FSR_PAD_COUNT
+    ? t("channel_semg", "sEMG")
+    : `${index < 9 ? "L" : "R"}${(index % 9) + 1}`;
 
   const METRIC_GROUPS = [
     { title: "Rotation Radius", titleKey: "chart_radius", unit: "m", items: [["radius_x_m", "rₓ"], ["radius_y_m", "rᵧ"], ["radius_z_m", "r𝓏"], ["radius_mag_m", "|r|"]] },
@@ -96,7 +102,7 @@
   }
   const FSR_CHART = {
     id: "fsr", title: "FSR Voltage", titleKey: "fsr_voltage_chart", unit: "V",
-    series: Array.from({ length: FSR_COUNT }, (_, index) => ({ key: `F${index}_V`, name: `F${index}`, color: FSR_COLORS[index] })),
+    series: Array.from({ length: FSR_PAD_COUNT }, (_, index) => ({ key: `F${index}_V`, name: fsrLabel(index), color: FSR_COLORS[index] })),
   };
   const ALL_CHARTS = [...CHARTS, FSR_CHART];
 
@@ -160,7 +166,7 @@
 
     const fsrCards = Array.from({ length: FSR_COUNT }, (_, index) => {
       const card = element("article", "force-metric");
-      card.append(element("span", "force-metric-label", `FSR ${index}`));
+      card.append(element("span", "force-metric-label", fsrLabel(index)));
       const strong = element("strong");
       const voltage = document.createTextNode("--");
       strong.append(voltage, element("span", "force-value-unit", " V"));
@@ -214,7 +220,7 @@
       context.fillStyle = "#fff";
       context.fillRect(0, 0, width, height);
 
-      const legendRows = config.series.length > 4 ? 2 : 1;
+      const legendRows = config.series.length > 4 ? Math.max(2, Math.ceil(config.series.length / 6)) : 1;
       const left = 56, right = width - 14, top = 17 + legendRows * 17, bottom = height - 31;
       context.font = "11px Segoe UI, sans-serif";
       let legendX = left;
@@ -547,10 +553,11 @@
     const row = status.latest;
     if (!status.active) setConnection(status.error ? "error" : "", status.error ? t("status_connection_error", "Connection error") : t("status_disconnected", "Disconnected"), status.error || t("status_acquisition_stopped", "Acquisition stopped"));
     else if (!row) setConnection("waiting", t("status_connected_waiting", "Connected · Waiting for data"), status.quality_detail);
-    // This firmware streams nine ADC channels (eight FSR pads plus the sEMG on
-    // GPIO 12). This page shows the eight FSR pads only; the sEMG waveform
-    // lives on the Pressure Distribution page. Treat a finite F-series voltage
-    // as live data instead of waiting for BNO080 calibration.
+    // This firmware streams nineteen ADC channels (18 FSR pads plus the sEMG
+    // on GPIO 32). This page shows the eighteen pads in the chart and all
+    // channels in the metric cards; the sEMG waveform lives on the Pressure
+    // Distribution page. Treat a finite F-series voltage as live data instead
+    // of waiting for BNO080 calibration.
     let fsrLive = false;
     for (let index = 0; index < FSR_COUNT; index += 1) {
       if (Number.isFinite(row?.[`F${index}_V`])) { fsrLive = true; break; }
@@ -584,8 +591,9 @@
       if (generationChanged) {
         resetLiveState();
         state.generation = status.generation;
-        // The request used a cursor from the old connection. Fetch the new
-        // ring on the next poll rather than mixing sessions.
+        // The request used a cursor from the old connection: start from the
+        // newest row instead of replaying the whole ring in one large response.
+        state.after = Number.isFinite(status.latest?.index) ? status.latest.index : 0;
       } else {
         state.generation = status.generation;
         ingest(status.rows, status.cursor_dropped);

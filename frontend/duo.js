@@ -1,9 +1,15 @@
 // One voltage per physical FSR pad. No interpolation into unmeasured areas.
 const FSRPressureMap = (() => {
   "use strict";
-  const channels = [0, 1, 2, 3, 4, 5, 6, 7];
+  const PADS_PER_SIDE = 9;
+  const PAD_COUNT = PADS_PER_SIDE * 2;
+  const channels = Array.from({ length: PAD_COUNT }, (_, index) => index);
   const ranges = [0.1, 0.5, 1, 2, 3.3];
   const colors = [[232, 242, 251], [112, 205, 224], [247, 218, 111], [241, 139, 74], [190, 44, 54]];
+  function label(channel) {
+    if (!Number.isInteger(channel) || channel < 0 || channel >= PAD_COUNT) return `F${channel}`;
+    return `${channel < PADS_PER_SIDE ? 'L' : 'R'}${(channel % PADS_PER_SIDE) + 1}`;
+  }
   function color(voltage, maximum) {
     if (!Number.isFinite(voltage) || voltage < 0) return null;
     const scaled = Math.max(0, Math.min(1, voltage / maximum)) * (colors.length - 1);
@@ -29,7 +35,7 @@ const FSRPressureMap = (() => {
     const peaks = peak === null ? [] : channels.filter((_, index) => values[index] === peak);
     return { state, values, valid: valid.length, peak, peaks, demo: device?.source === 'demo' };
   }
-  return { channels, ranges, color, reading };
+  return { PAD_COUNT, PADS_PER_SIDE, channels, ranges, color, label, reading };
 })();
 
 (() => {
@@ -39,12 +45,16 @@ const FSRPressureMap = (() => {
   let pressureRange = 3.3, activeView = 'pressure';
   const pressureEnabled = Boolean($('pressureView'));
   const semgEnabled = Boolean($('semgChart'));
-  const SEMG_CHANNEL = 8, SEMG_WINDOW_SECONDS = 10, SEMG_COLOR = '#b5179e';
+  const SEMG_CHANNEL = 18, SEMG_WINDOW_SECONDS = 10, SEMG_COLOR = '#b5179e';
   let semgCanvas = null, semgPoints = [], semgCursor = 0, semgGeneration = null, semgWindowEndMs = 0;
   const analysisEnabled = Boolean($('analysisView'));
   const VIEWS = ['pressure', 'monitor', 'analysis'];
   const ANALYSIS_SENSITIVITIES = [0.04, 0.08, 0.18];
-  const ANALYSIS_COLORS = ['#c34f5f', '#0b7f8c', '#d89a25', '#4d8f6f', '#7d5aa5', '#2d7fb0', '#bd6a32', '#596b63'];
+  const ANALYSIS_COLORS = ['#c34f5f', '#0b7f8c', '#d89a25', '#4d8f6f', '#7d5aa5', '#2d7fb0', '#bd6a32', '#596b63',
+    '#9c4f8f', '#3f7f4f', '#b58a1f', '#5a6fb0', '#a05252', '#2f8f8f', '#8a6d3b', '#6a4f9c', '#4f8a5a', '#b0602f',
+    '#b5179e'];
+  const ANALYSIS_CHANNEL_COUNT = FSRPressureMap.PAD_COUNT + 1;
+  const analysisLabel = channel => channel === SEMG_CHANNEL ? t('channel_semg', 'sEMG') : FSRPressureMap.label(channel);
   let analysisSensitivity = 0.08;
   let analysisDataset = null;
   let analysisPeaks = [];
@@ -139,11 +149,29 @@ const FSRPressureMap = (() => {
       stale: t('state_stale', 'Data stale'),
       live: sample.demo ? t('state_demo', 'Simulated data · not measured') : t('state_live', 'Live data'),
     };
-    const label = sample.state === 'live' && sample.valid < FSRPressureMap.channels.length
-      ? t('state_valid', '{valid}/{total} valid', { valid: sample.valid, total: FSRPressureMap.channels.length })
-      : labels[sample.state];
-    $('pressureState').textContent = label;
-    $('pressureState').className = `pressure-connection ${sample.state === 'live' && sample.valid === FSRPressureMap.channels.length && !sample.demo ? 'good' : 'warning'}`;
+    const padCount = FSRPressureMap.PAD_COUNT;
+    const half = FSRPressureMap.PADS_PER_SIDE;
+    const sideOf = side => {
+      const start = side === 'left' ? 0 : half;
+      const values = sample.values.slice(start, start + half);
+      const valid = values.filter(value => value !== null).length;
+      let peak = null;
+      for (const value of values) if (value !== null && (peak === null || value > peak)) peak = value;
+      const peaks = peak === null ? [] : values.map((value, index) => value === peak ? start + index : -1).filter(index => index >= 0);
+      return { values, valid, peak, peaks };
+    };
+    const sides = { left: sideOf('left'), right: sideOf('right') };
+    for (const [side, name] of [['left', 'Left'], ['right', 'Right']]) {
+      const stats = sides[side];
+      const state = sample.state !== 'live'
+        ? labels[sample.state]
+        : stats.valid < half
+          ? t('state_valid', '{valid}/{total} valid', { valid: stats.valid, total: half })
+          : labels.live;
+      const node = $(`pressureState${name}`);
+      node.textContent = state;
+      node.className = `pressure-connection ${sample.state === 'live' && stats.valid === half && !sample.demo ? 'good' : 'warning'}`;
+    }
     for (const [index, channel] of FSRPressureMap.channels.entries()) {
       const tile = $(`pressure${channel}`), voltage = sample.values[index];
       const paint = FSRPressureMap.color(voltage, pressureRange);
@@ -152,22 +180,31 @@ const FSRPressureMap = (() => {
       tile.style.backgroundColor = paint?.background || '';
       tile.style.color = paint?.foreground || '';
       $(`voltage${channel}`).textContent = voltage === null ? '—' : voltage.toFixed(3);
+      const name = FSRPressureMap.label(channel);
       const description = voltage === null
         ? t('no_live_reading', 'No live reading')
         : `${voltage.toFixed(3)} V${voltage > pressureRange ? ` · ${t('over_scale_short', 'above color scale maximum')}` : ''}`;
-      tile.setAttribute('aria-label', `F${channel}: ${description}`);
-      tile.title = `F${channel} · ${description}`;
+      tile.setAttribute('aria-label', `${name}: ${description}`);
+      tile.title = `${name} · ${description}`;
     }
-    $('pressurePeak').textContent = sample.peak === null ? '—' : `${sample.peaks.map(channel => `F${channel}`).join(' / ')} · ${sample.peak.toFixed(3)} V`;
-    $('pressureDetail').textContent = sample.state !== 'live'
-      ? t('pressure_detail_paused', '{label} · coloring paused', { label })
-      : t('pressure_detail_live', '{valid}/{total} pads have valid readings · {source}', {
-        valid: sample.valid, total: FSRPressureMap.channels.length,
-        source: sample.demo ? t('source_demo_voltage', 'Simulated voltage') : t('source_usb_voltage', 'USB measured voltage'),
-      });
-    if (sample.state !== 'live') notices.push(label);
-    else if (sample.valid < FSRPressureMap.channels.length) notices.push(t('notice_partial', 'Some channels have no valid reading'));
+    for (const [side, name] of [['left', 'Left'], ['right', 'Right']]) {
+      const stats = sides[side];
+      $(`pressurePeak${name}`).textContent = stats.peak === null
+        ? '—'
+        : `${stats.peaks.map(channel => FSRPressureMap.label(channel)).join(' / ')} · ${stats.peak.toFixed(3)} V`;
+      $(`pressureDetail${name}`).textContent = sample.state !== 'live'
+        ? t('pressure_detail_paused', '{label} · coloring paused', { label: labels[sample.state] })
+        : t('pressure_side_detail_live', '{valid}/{total} pads valid · {source}', {
+          valid: stats.valid, total: half,
+          source: sample.demo ? t('source_demo_voltage', 'Simulated voltage') : t('source_usb_voltage', 'USB measured voltage'),
+        });
+    }
+    if (sample.state !== 'live') notices.push(labels[sample.state]);
+    else if (sample.valid < padCount) notices.push(t('notice_partial', 'Some channels have no valid reading'));
     if (sample.demo) notices.push(t('notice_demo', 'Using simulated data'));
+    if (Number.isFinite(device?.latest?.protocol_version) && device.latest.protocol_version < 6) {
+      notices.push(t('notice_legacy_firmware', 'Legacy firmware detected; the 18-pad layout needs the V6 firmware.'));
+    }
     if (sample.values.some(value => value !== null && value > pressureRange)) notices.push(t('notice_over_scale', 'Above color maximum; showing the warmest color. Raise the scale to see detail.'));
     $('pressureNotice').textContent = notices.join(t('notice_separator', '; ')) || t('pressure_notice_default', 'Tap each pad in turn to verify the lit position. If voltage changes are small, lower the color scale maximum.');
     $('pressureNotice').className = `pressure-notice${notices.length ? ' warning' : ''}`;
@@ -217,8 +254,8 @@ const FSRPressureMap = (() => {
     return device.source === 'demo' ? t('state_demo', 'Simulated data · not measured') : t('state_live', 'Live data');
   }
 
-  // Live sEMG trace on the pressure page. It reads the same F8 channel as the
-  // recorded CSV, but polls the row ring so the 100 Hz samples are plotted
+  // Live sEMG trace on the pressure page. It reads channel 18 (F18) from the
+  // recorded CSV and polls the row ring so the 100 Hz samples are plotted
   // instead of only the single latest value.
   function drawSemg() {
     const canvas = semgCanvas;
@@ -318,7 +355,7 @@ const FSRPressureMap = (() => {
       semgGeneration = device.generation;
       semgPoints = [];
       semgCursor = Number.isFinite(device.latest?.index) ? device.latest.index : 0;
-      if (Number.isFinite(device.latest?.F8_V)) semgPoints.push({ t: device.latest.pc_elapsed_ms, v: device.latest.F8_V });
+      if (Number.isFinite(device.latest?.[`F${SEMG_CHANNEL}_V`])) semgPoints.push({ t: device.latest.pc_elapsed_ms, v: device.latest[`F${SEMG_CHANNEL}_V`] });
     }
     let result;
     try { result = await api(`device/status?after=${semgCursor}`); }
@@ -416,11 +453,11 @@ const FSRPressureMap = (() => {
   function renderAnalysisLegend() {
     const container = $('analysisLegend');
     container.replaceChildren();
-    for (let channel = 0; channel < ANALYSIS_COLORS.length; channel += 1) {
+    for (let channel = 0; channel < ANALYSIS_CHANNEL_COUNT; channel += 1) {
       const item = createAnalysisNode('span', 'analysis-legend-item');
       const swatch = createAnalysisNode('i');
       swatch.style.background = ANALYSIS_COLORS[channel];
-      item.append(swatch, `F${channel}`);
+      item.append(swatch, analysisLabel(channel));
       container.append(item);
     }
   }
@@ -447,7 +484,7 @@ const FSRPressureMap = (() => {
     const table = analysisTable(
       [t('analysis_channel', 'Channel'), t('analysis_min', 'Min'), t('analysis_max', 'Max'), t('analysis_mean', 'Mean')],
       analysisDataset.channels.map(summary => [
-        `F${summary.channel}`,
+        analysisLabel(summary.channel),
         formatVoltage(summary.min),
         formatVoltage(summary.max),
         formatVoltage(summary.mean),
@@ -486,11 +523,11 @@ const FSRPressureMap = (() => {
         formatVoltage(peak.value),
         formatVoltage(peak.min),
         formatVoltage(peak.max),
-        peak.peakChannels.length ? peak.peakChannels.map(channel => `F${channel}`).join(' / ') : '—',
+        peak.peakChannels.length ? peak.peakChannels.map(channel => analysisLabel(channel)).join(' / ') : '—',
       ];
       for (const value of values) row.append(createAnalysisNode('td', '', value));
       row.title = peak.channels
-        .map(channel => `F${channel.channel}: ${formatVoltage(channel.min)} → ${formatVoltage(channel.max)}`)
+        .map(channel => `${analysisLabel(channel.channel)}: ${formatVoltage(channel.min)} → ${formatVoltage(channel.max)}`)
         .join('\n');
       row.addEventListener('pointerenter', () => {
         analysisHoverPeak = { peak, number: index + 1 };
@@ -756,7 +793,7 @@ const FSRPressureMap = (() => {
       context.fillText(formatAxisTime(span * tick / 5), x, bottom + 8);
     }
 
-    for (let channel = 0; channel < ANALYSIS_COLORS.length; channel += 1) {
+    for (let channel = 0; channel < ANALYSIS_CHANNEL_COUNT; channel += 1) {
       const points = FSRRecording.downsample(analysisDataset.samples, channel, Math.max(240, Math.round(plotWidth * 1.5)));
       context.beginPath();
       context.strokeStyle = ANALYSIS_COLORS[channel];
@@ -878,7 +915,7 @@ const FSRPressureMap = (() => {
       const body = createAnalysisNode('tbody');
       for (const channel of peak.peak.channels) {
         const row = createAnalysisNode('tr', peak.peak.peakChannels.includes(channel.channel) ? 'analysis-tooltip-peak-channel' : '');
-        const name = createAnalysisNode('td', '', `F${channel.channel}`);
+        const name = createAnalysisNode('td', '', analysisLabel(channel.channel));
         const swatch = createAnalysisNode('i', 'analysis-tooltip-swatch');
         swatch.style.background = ANALYSIS_COLORS[channel.channel];
         name.prepend(swatch);
@@ -893,7 +930,7 @@ const FSRPressureMap = (() => {
       tooltip.append(createAnalysisNode('span', 'analysis-tooltip-subtitle',
         t('analysis_tooltip_sample', 'Nearest sample')));
       sample.values.forEach((value, channel) => {
-        tooltip.append(analysisTooltipRow(`F${channel}`, formatVoltage(value), ANALYSIS_COLORS[channel]));
+        tooltip.append(analysisTooltipRow(analysisLabel(channel), formatVoltage(value), ANALYSIS_COLORS[channel]));
       });
     }
 
@@ -978,9 +1015,9 @@ const FSRPressureMap = (() => {
     $('summary').className = !active || stale ? 'warning' : 'good';
 
     const coverage = !row ? t('coverage_waiting', 'Waiting for data')
-      : row.fsr_only ? t('coverage_fsr_only', '8 FSR firmware · IMU reports not present')
-      : row.protocol_version !== 4
-        ? (device.source === 'demo' ? t('coverage_demo', 'Demo data') : t('coverage_legacy', 'Legacy firmware: raw IMU counts / individual ADC samples unavailable'))
+      : row.fsr_only ? t('coverage_fsr_only', '18 FSR pads + sEMG firmware · IMU reports not present')
+      : row.protocol_version !== 6
+        ? (device.source === 'demo' ? t('coverage_demo', 'Demo data') : t('coverage_legacy', 'Legacy firmware: 18-pad V6 frames are required'))
         : row.raw_config_mask === 0 ? t('coverage_no_raw', 'Firmware did not enable raw IMU reports; core IMU and FSR are displayed independently')
         : row.raw_complete ? t('coverage_raw_complete', 'Raw nine-axis + every FSR ADC conversion available') : t('coverage_raw_missing', 'Raw reports missing/stale: inspect firmware / sensor');
     $('detail').textContent = `${coverage} · ${device.recording ? t('detail_recording', 'Recording') : device.path ? t('detail_saved', 'Saved') : t('detail_not_recording', 'Not recording:')} ${device.recorded || 0} ${t('samples', 'samples')} · ${device.missing || 0} ${t('sample_gaps', 'sample gaps')}`;
@@ -988,10 +1025,19 @@ const FSRPressureMap = (() => {
     const warnings = [];
     if (device.error) warnings.push(t('warning_device_error', 'ESP32: {error}', { error: device.error }));
     if (device.record_error) warnings.push(t('warning_record_error', 'ESP32: {error}', { error: device.record_error }));
+    if (!row && device.source !== 'demo' && (active || device.error)) {
+      const bytes = Number(device.received_bytes) || 0;
+      if (!bytes) warnings.push(t('warning_no_serial_bytes',
+        'Connected to {port}, but no serial bytes arrived. Check the port, board power, and firmware.',
+        { port: device.port || 'the board' }));
+      else warnings.push(t('warning_invalid_frames',
+        'Received {bytes} bytes but no valid V6 frame. Check that the 921600-baud V6 firmware is running. First bytes: {preview}',
+        { bytes, preview: device.first_bytes_text || '—' }));
+    }
     if (status.recording && !active) warnings.push(t('warning_disconnected', 'The board is disconnected; reconnect to continue saving a new segment.'));
     if (status.recording && active && !device.recording) warnings.push(t('warning_not_writing', 'The board is online but not writing; stop the recording, check the file error, then start again.'));
     $('message').textContent = Date.now() < noticeUntil ? notice : warnings.join(' ') ||
-      t('message_default', '9 FSR channels are acquired over USB serial. Click "Start Recording" to save; stop to download a ZIP.');
+      t('message_default', '18 FSR pads + sEMG are acquired over USB serial. Click "Start Recording" to save; stop to download a ZIP.');
     $('message').className = Date.now() < noticeUntil || warnings.length ? 'error' : '';
     renderPressure(status);
   }

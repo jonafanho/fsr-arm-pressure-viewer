@@ -1,35 +1,60 @@
-# FSR 双侧腕托采集与受压分布
+# FSR Dual-Side Armrest Acquisition and Pressure Map
 
-ESP32-C3 Super Mini 双板前端：实时显示 BNO080 与 9 路 FSR（F0–F8，其中 F8 为 sEMG 传感器，接 GPIO 12 / ADC2_5）数据，按次录制，支持下载 ZIP。受压分布视图按实际贴片顺序显示左右两组 **F0 → F1 → F3 → F4**。
+Single **ESP32-WROOM-32E** acquisition front end: live display of **18 FSR pads** (left L1–L9 and right R1–R9, each a 3×3 grid) plus **one sEMG channel** (channel 19), per-session recording, and ZIP download. The 18 FSR pads reach ADC1 through two **CD74HC4067** 16:1 analog multiplexers. The firmware streams **V6** frames of 152 bytes at 100 Hz.
 
-- `frontend/`：连接硬件的本地采集程序，Python + 原生 HTML/CSS/JavaScript。
-- `demo/`：无需硬件的交互式演示，全部电压为模拟数据。
+- `frontend/`: local acquisition program for the hardware, Python plus plain HTML/CSS/JavaScript.
+- `WIRING.md`: full wiring guide, pin table, and troubleshooting checklist for 18 FSR pads + sEMG.
+- `demo/`: standalone legacy 8-sensor interactive demo (kept as-is; not yet updated to the 18-pad layout).
 
-此分享版本不包含实验记录、本机虚拟环境或真实设备编号。在线演示不连接任何人的 USB 板子。
+This shared copy contains no experiment records, local virtual environments, or real device identifiers. The online demo never connects to anyone's USB board.
 
-## 分享链接
+## Links
 
-- 在线模拟演示：https://fsr-arm-pressure-huiling.huilingpan.chatgpt.site
-- GitHub 源码：https://github.com/HuilingP/fsr-arm-pressure-viewer
+- Online simulated demo: https://fsr-arm-pressure-huiling.huilingpan.chatgpt.site
+- GitHub source: https://github.com/HuilingP/fsr-arm-pressure-viewer
 
-## 本地运行
+## Hardware and wiring
 
-需要 **Python 3.10+**；串口依赖为 `pyserial>=3.5,<4`。不需要 Conda，也没有前端编译步骤。
+One ESP32 is enough for the whole system:
+
+| Signal | ESP32 pin | Notes |
+|---|---|---|
+| Mux S0–S3 | GPIO 19 / 18 / 21 / 22 | Shared by the left and right mux |
+| Left mux SIG | GPIO 34 | ADC1_CH6, L1–L9 |
+| Right mux SIG | GPIO 35 | ADC1_CH7, R1–R9 |
+| sEMG output | GPIO 32 | ADC1_CH4 |
+| Both mux EN | GND | Active-low enable; tie low permanently |
+| Both mux VCC | 3V3 | Add 0.1 µF to GND at each supply pin |
+
+Each FSR is a voltage divider: one leg to 3.3 V, the other leg to the mux input and through a 10 kΩ resistor to GND. Put the mux between the divider node and the ADC, never in the FSR's 3.3 V excitation path. The mux inputs `C0..C8` map to L1–L9 and R1–R9; `C9..C15` are unused. The grid is row-major with row 1 nearest the body.
+
+**Read [`WIRING.md`](WIRING.md) before wiring.** It contains the divider diagram, mux channel table, a single-mux alternative, a power-up checklist, and fault finding. Never exceed 3.3 V on a mux input or ADC pin. The ESP32, both muxes, every divider, and the sEMG sensor must share one ground.
+
+The firmware lives in `src/main.cpp` and is built with PlatformIO:
+
+```sh
+pio run
+pio run -t upload
+```
+
+## Local setup
+
+Requires **Python 3.10+** and `pyserial>=3.5,<4`. No Conda and no front-end build step.
 
 ### macOS
 
-双击 `frontend/start.command`，或在下载后的项目目录运行：
+Double-click `frontend/start.command`, or run this from the downloaded project directory:
 
 ```sh
 chmod +x frontend/start.command
 ./frontend/start.command
 ```
 
-首次运行会创建项目独立环境并安装依赖，随后自动打开 `http://127.0.0.1:5182/`。
+The first run creates a project-local environment, installs the dependency, and opens `http://127.0.0.1:5182/`.
 
 ### Windows
 
-安装 Python 3.10+，双击 `frontend/start.bat`；也可以在 PowerShell 中运行：
+Install Python 3.10+, double-click `frontend/start.bat`, or run in PowerShell:
 
 ```powershell
 cd frontend
@@ -38,7 +63,7 @@ py -3 -m venv .venv
 .venv\Scripts\python.exe launch.py
 ```
 
-### Linux / 手动启动
+### Linux / manual start
 
 ```sh
 cd frontend
@@ -47,29 +72,54 @@ python3 -m venv .venv
 .venv/bin/python server.py --no-auto-connect
 ```
 
-在浏览器打开 `http://127.0.0.1:5182/`。使用期间保持启动程序运行；停止录制后按 `Ctrl-C` 退出。
+Open `http://127.0.0.1:5182/` in a browser. Keep the launcher running; press `Ctrl-C` after stopping a recording.
 
-## 接入设备
+## Connecting the board
 
-在“连接、读数与波形”标签页分别选择两块板子的串口，然后连接。A 为左侧，B 为右侧。也可选择 Wi-Fi / TCP，手动输入各板的 IP。使用兼容的 V3/V4/V5 协议固件；本仓库不包含硬件固件。
+In the **Connection, readings and waveform** tab, select the board's serial port and connect. There is only one board; there is no A/B pair anymore. Use USB serial: the checked-in firmware never starts Wi-Fi, and the Wi-Fi/TCP option is only for older firmware builds. Flash the **V6 firmware** in `src/main.cpp` first. Legacy V3/V4/V5 frames are still parsed (V3/V4 sample frames carry only 16 FSR slots; V5 carries events), but the UI shows a "legacy firmware" notice and only the first 16 channels of the 18-pad grid have data.
 
-没有板子也可以选择“模拟演示（非真实数据）”，分别连接 A、B，体验热图、波形和录制流程。
+With no board attached, choose **Demo Mode (simulated data)** on the same page to try the heat map, waveform, and recording flow.
 
-可选：将 `frontend/device_profiles.example.json` 复制为 `frontend/device_profiles.json`，把示例中的 USB `serial_number` 和固件 `board_id` 替换成实际编号，实现按身份自动连接。这个本机配置文件被 Git 忽略。未使用自动绑定时，不需要创建它。
+## Recording and downloads
 
-## 记录与下载
+Live preview starts as soon as the board connects. Click **Start Recording**, then **Stop Recording**, then **Download this recording (ZIP)**. Each recording is one session; a reconnect starts a new segment. Raw files stay under `frontend/data/`.
 
-连接设备后先实时预览。点击“开始记录”，结束后点“停止记录”，再点击“下载本次数据（ZIP）”。每次记录按 A/B 分开保存，重连后另建 segment 分段。原文件位于 `frontend/data/`。
+`samples.csv` holds the samples and timestamps. `raw_fsr0_adc..raw_fsr18_adc` are the raw ADC values for L1–L9, R1–R9, and sEMG in that order; `F0_V..F18_V` are the corresponding voltages. `stream.bin` stores the raw transport bytes, and the JSON/JSONL files store device information and processing state. Firmware that does not emit the event stream may leave `imu_events.csv` with only a header.
 
-`samples.csv` 保存采样值与时间戳，`stream.bin` 保存原始传输，JSON/JSONL 文件保存设备信息和处理状态。默认未启用事件流的固件可能使 `imu_events.csv` 只有表头。
+## Reading the display
 
-## 读图边界
+Colour encodes voltage, and both grids share one fixed scale. Lower the colour limit to see small changes; actual values are kept when the colour saturates. Colours are cleared when the board disconnects or data goes stale. sEMG is not part of the 18-pad pressure heat map; it appears in the metric card and the separate waveform.
 
-颜色表示电压高低，左右共用固定标尺；可调低标尺上限查看微小变化。超出颜色上限时保留实际数值，仅颜色饱和。断连或数据过期时清除实时颜色。
+Voltage is not calibrated to force (N) or pressure (kPa). Each FSR has one reading; the map does not infer distribution inside a pad or between pads. Velocity and other kinematic values are estimates; all channels come from one board, but the sensors are not individually synchronised or calibrated.
 
-电压尚未标定为力（N）或压强（kPa）。每片 FSR 只有一个读数，图中不推测片内或空隙的分布。速度等运动学量为估计；两块板独立计时，统一开始记录不代表硬件同步。
+## No live data / "device timed out"
 
-## 检查
+The browser fetches live rows from the local service about every 100 ms. If the service receives no valid frame for 5 seconds, it stops the reader and reports a timeout, and the page clears the live colours.
+
+Use the serial probe to see what is actually arriving on the port:
+
+```sh
+cd frontend
+python tools/serial_probe.py COM6
+```
+
+Replace `COM6` with your port (`/dev/cu.usbserial-*` on macOS). The probe prints the byte count, the first bytes in text and hex, the number of valid V6 frames, and the last FSR values. If you suspect an old 115200-baud firmware, add `--baud 115200`. Interpret it like this:
+
+- **0 bytes**: wrong COM port, the board is not powered, or the firmware is not running.
+- **Bytes but no valid frame**: the baud rate is wrong, or the board is running a different firmware/protocol. The first bytes are usually the `FSR18 V6 100Hz ready` banner.
+- **Valid frames**: the board is streaming; the problem is in the browser/service layer.
+
+Also check:
+
+1. Flash the checked-in `src/main.cpp` with `pio run -t upload` and confirm the banner `FSR18 V6 100Hz ready` after reset.
+2. Use the ESP32's USB port, not a second/dev-board or Bluetooth port. On Windows, check Device Manager for the CH340/CP210x port number.
+3. Do not open the same COM port in Arduino IDE's Serial Monitor while the Python service is connected; only one process can own a COM port.
+4. Close stale browser tabs and restart the Python service after pulling code changes. The traceback `ConnectionAbortedError: [WinError 10053]` means the browser closed a status request before the response finished; it is a symptom of the page timing out, not a serial failure.
+5. Stop the Python service before running the probe: Windows allows only one process to own a COM port.
+
+If your hardware is actually a master ESP32 plus two ESP32-C3 boards (8 local pads + 5 + 5 pads over UART/SPI), this checkout's two-mux `src/main.cpp` does not match it. The earlier master/two-C3 experiment is not part of this checkout; restore it from your stash (or ask for it) before flashing that setup.
+
+## Checks
 
 ```sh
 cd frontend
@@ -77,8 +127,8 @@ cd frontend
 node --test tests/test_app.cjs tests/test_pressure_map.cjs tests/test_analysis.cjs
 ```
 
-Node.js 仅用于运行页面逻辑检查，日常运行不需要安装。
+Node.js is only needed for the page-logic tests; normal use does not require it.
 
-## 来源
+## Provenance
 
-本地采集程序以提供的 `frontend_esp32_super_mini_duo` 前端包为基础，加入左右身份绑定、腕托受压分布、连接恢复及记录下载。保留原有协议解析和运动处理。
+The local acquisition program started from the supplied `frontend_esp32_super_mini_duo` front-end package. It adds the armrest pressure map, connection recovery, and recording downloads, and has been converted to a single-board 18-FSR + sEMG architecture. The original protocol parsing and motion processing are retained.

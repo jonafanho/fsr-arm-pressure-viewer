@@ -79,14 +79,14 @@ test('disabled IMU reports take no space while FSR ADC remains visible', () => {
   assert.equal(nodes['metric-report_status'].textContent, '2 / 3 / 3 / 0');
 });
 
-test('the monitor waveform plots only the eight FSR pads', () => {
+test('the monitor waveform plots only the eighteen FSR pads', () => {
   const {ui, nodes} = loadPage();
-  assert.equal(ui.FSR_CHART.series.length, 8);
-  assert.deepEqual(Array.from(ui.FSR_CHART.series, series => series.key), [
-    'F0_V', 'F1_V', 'F2_V', 'F3_V', 'F4_V', 'F5_V', 'F6_V', 'F7_V',
-  ]);
-  assert.equal(ui.metricNodes.F8_V, undefined);
-  assert.equal(ui.metricNodes.raw_fsr8_adc, undefined);
+  assert.equal(ui.FSR_CHART.series.length, 18);
+  assert.deepEqual(Array.from(ui.FSR_CHART.series, series => series.key), Array.from({ length: 18 }, (_, index) => `F${index}_V`));
+  assert.equal(ui.FSR_CHART.series[0].name, 'L1');
+  assert.equal(ui.FSR_CHART.series[17].name, 'R9');
+  assert.equal(ui.metricNodes.F18_V.nodeValue, '--');
+  assert.ok(ui.metricNodes.raw_fsr18_adc);
 });
 
 test('unreliable velocity is numeric in metrics and waveform, with a warning', () => {
@@ -129,7 +129,7 @@ test('single-board session keeps recording controls usable and reports a lost co
   assert.equal(nodes.stop.disabled,false);
   assert.equal(nodes.record.disabled,true);
   assert.match(nodes.summary.textContent,/Live.*USB.*100.0 Hz/);
-  assert.match(nodes.detail.textContent,/8 FSR firmware/);
+  assert.match(nodes.detail.textContent,/18 FSR pads \+ sEMG firmware/);
 });
 
 test("calibration success and current reliability are independent", () => {

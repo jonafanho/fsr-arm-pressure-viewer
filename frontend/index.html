@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title data-i18n="page_title">9-Channel FSR Real-Time Acquisition · ESP32-WROOM-32E</title>
+  <title data-i18n="page_title">18-FSR + sEMG Real-Time Acquisition · ESP32-WROOM-32E</title>
   <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="duo.css">
-  <script src="analysis.js?v=20261103-analysis" defer></script>
-  <script src="duo.js?v=20261109-semg" defer></script>
+  <script src="analysis.js?v=20261118-18fsr" defer></script>
+  <script src="duo.js?v=20261118-18fsr" defer></script>
 </head>
 <body>
   <main class="duo-shell">
     <header class="duo-header">
-      <div><p class="eyebrow">ESP32-WROOM-32E / NODEMCU-32 / 9 FSR</p><h1 id="mainTitle" data-i18n="device_title">9-Channel FSR Real-Time Acquisition</h1>
+      <div><p class="eyebrow">ESP32-WROOM-32E / NODEMCU-32 / 18 FSR</p><h1 id="mainTitle" data-i18n="device_title">18-FSR + sEMG Real-Time Acquisition</h1>
       <div class="language-selector">
         <select id="languageSelect" aria-label="Language">
           <option value="en" selected>English</option>
@@ -31,7 +31,7 @@
       <div class="session-controls"><button id="reconnect" data-i18n="reconnect_button" class="secondary">Connect / Reconnect Board</button><span id="quickStatus" role="status" data-i18n="checking_connection">Checking connection</span></div>
       <p data-i18n="usb_hint">USB: plug in the cable and click the button above. The service automatically selects the CH340 port; you can also choose it under “Connection, Readings &amp; Waveform”. Baud rate: 921600; this firmware does not use Wi-Fi.</p>
       <button id="downloadLatest" data-i18n="download_text" class="secondary" disabled>Download Current Session (ZIP)</button>
-      <p data-i18n="download_hint">The download contains raw ADC values, voltages, timestamps and recording notes for all 9 channels (eight FSR pads plus the sEMG). It usually goes to your Downloads folder; if the browser asks, choose Download. The local originals remain.</p>
+      <p data-i18n="download_hint">The download contains raw ADC values, voltages, timestamps and recording notes for all 19 channels (18 FSR pads plus the sEMG). It usually goes to your Downloads folder; if the browser asks, choose Download. The local originals remain.</p>
       <details><summary data-i18n="recordings_header">View &amp; Download All Recordings</summary><button id="refreshRecordings" data-i18n="refresh_recordings" class="secondary">Refresh Recordings List</button><div id="recordingsList" data-i18n="loading">Loading…</div></details>
       <p id="message" role="status" data-i18n="message_connect_prompt">Connect the FSR board below. One recording button, one CSV/ZIP per session.</p>
       <p id="recordPath" class="path" data-i18n="record_path">Recordings are stored in the local data folder.</p>
@@ -43,7 +43,7 @@
     </nav>
     <section id="pressureView" class="pressure-panel panel-surface" role="tabpanel" aria-labelledby="pressureTab">
       <header class="pressure-heading">
-        <div><p class="eyebrow">FSR / LIVE CONTACT MAP</p><h2 data-i18n="pressure_title">8-Channel FSR · Real-Time Pressure Distribution</h2><p class="pressure-subtitle" data-i18n="pressure_subtitle">F0–F7 · Displayed in actual patch order</p></div>
+        <div><p class="eyebrow">FSR / LIVE CONTACT MAP</p><h2 data-i18n="pressure_title">18-Channel FSR · Real-Time Pressure Distribution</h2><p class="pressure-subtitle" data-i18n="pressure_subtitle">Two 3×3 grids · L1–L9 left, R1–R9 right · row 1 nearest the body</p></div>
         <label class="control-group pressure-scale-control"><span data-i18n="pressure_scale_control">Color Scale Maximum</span>
           <select id="pressureRange" aria-label="Color Scale Maximum">
             <option value="0.1" data-i18n="pressure_range_0.1">0.1 V · Minor Changes</option>
@@ -58,38 +58,78 @@
         <div class="keyboard-outline" aria-hidden="true"></div>
         <p class="pressure-orientation" data-i18n="pressure_keyboard_orientation">↑ Keyboard direction · Sitting in front of keyboard</p>
         <div class="pressure-side-headings">
-          <div><strong><i class="board-dot black"></i><span data-i18n="pressure_side_headings">FSR Board · F0–F7</span></strong><span id="pressureState" class="pressure-connection" data-i18n="pressure_state">Waiting for data</span></div>
+          <div><strong><i class="board-dot black"></i><span data-i18n="pressure_side_left">Left arm · L1–L9</span></strong><span id="pressureStateLeft" class="pressure-connection" data-i18n="pressure_state">Waiting for data</span></div>
+          <div><strong><i class="board-dot black"></i><span data-i18n="pressure_side_right">Right arm · R1–R9</span></strong><span id="pressureStateRight" class="pressure-connection" data-i18n="pressure_state">Waiting for data</span></div>
         </div>
-        <div class="pressure-wrist-rest" aria-label="8 FSR patches, F0 to F7 from left to right">
-          <div class="pressure-pads" aria-label="8 FSR patches, F0 to F7 from left to right">
-            <div id="pressure0" class="pressure-cell unavailable" role="img" aria-label="F0 waiting for data">
-              <span class="pressure-channel">F0</span><strong id="voltage0">—</strong><span class="pressure-unit">V</span>
+        <div class="pressure-wrist-rest" aria-label="Two 3 by 3 FSR grids: left L1 to L9, right R1 to R9">
+          <div class="pressure-grids">
+            <div class="pressure-side">
+              <p class="pressure-side-title" data-i18n="pressure_side_left_short">Left</p>
+              <div class="pressure-pads" aria-label="Left grid, row 3 at the top; row 1 is nearest the body">
+                <div id="pressure6" class="pressure-cell unavailable" role="img" aria-label="L7 waiting for data">
+                  <span class="pressure-channel">L7</span><strong id="voltage6">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure7" class="pressure-cell unavailable" role="img" aria-label="L8 waiting for data">
+                  <span class="pressure-channel">L8</span><strong id="voltage7">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure8" class="pressure-cell unavailable" role="img" aria-label="L9 waiting for data">
+                  <span class="pressure-channel">L9</span><strong id="voltage8">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure3" class="pressure-cell unavailable" role="img" aria-label="L4 waiting for data">
+                  <span class="pressure-channel">L4</span><strong id="voltage3">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure4" class="pressure-cell unavailable" role="img" aria-label="L5 waiting for data">
+                  <span class="pressure-channel">L5</span><strong id="voltage4">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure5" class="pressure-cell unavailable" role="img" aria-label="L6 waiting for data">
+                  <span class="pressure-channel">L6</span><strong id="voltage5">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure0" class="pressure-cell unavailable" role="img" aria-label="L1 waiting for data">
+                  <span class="pressure-channel">L1</span><strong id="voltage0">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure1" class="pressure-cell unavailable" role="img" aria-label="L2 waiting for data">
+                  <span class="pressure-channel">L2</span><strong id="voltage1">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure2" class="pressure-cell unavailable" role="img" aria-label="L3 waiting for data">
+                  <span class="pressure-channel">L3</span><strong id="voltage2">—</strong><span class="pressure-unit">V</span>
+                </div>
+              </div>
             </div>
-            <div id="pressure1" class="pressure-cell unavailable" role="img" aria-label="F1 waiting for data">
-              <span class="pressure-channel">F1</span><strong id="voltage1">—</strong><span class="pressure-unit">V</span>
-            </div>
-            <div id="pressure2" class="pressure-cell unavailable" role="img" aria-label="F2 waiting for data">
-              <span class="pressure-channel">F2</span><strong id="voltage2">—</strong><span class="pressure-unit">V</span>
-            </div>
-            <div id="pressure3" class="pressure-cell unavailable" role="img" aria-label="F3 waiting for data">
-              <span class="pressure-channel">F3</span><strong id="voltage3">—</strong><span class="pressure-unit">V</span>
-            </div>
-            <div id="pressure4" class="pressure-cell unavailable" role="img" aria-label="F4 waiting for data">
-              <span class="pressure-channel">F4</span><strong id="voltage4">—</strong><span class="pressure-unit">V</span>
-            </div>
-            <div id="pressure5" class="pressure-cell unavailable" role="img" aria-label="F5 waiting for data">
-              <span class="pressure-channel">F5</span><strong id="voltage5">—</strong><span class="pressure-unit">V</span>
-            </div>
-            <div id="pressure6" class="pressure-cell unavailable" role="img" aria-label="F6 waiting for data">
-              <span class="pressure-channel">F6</span><strong id="voltage6">—</strong><span class="pressure-unit">V</span>
-            </div>
-            <div id="pressure7" class="pressure-cell unavailable" role="img" aria-label="F7 waiting for data">
-              <span class="pressure-channel">F7</span><strong id="voltage7">—</strong><span class="pressure-unit">V</span>
+            <div class="pressure-side">
+              <p class="pressure-side-title" data-i18n="pressure_side_right_short">Right</p>
+              <div class="pressure-pads" aria-label="Right grid, row 3 at the top; row 1 is nearest the body">
+                <div id="pressure15" class="pressure-cell unavailable" role="img" aria-label="R7 waiting for data">
+                  <span class="pressure-channel">R7</span><strong id="voltage15">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure16" class="pressure-cell unavailable" role="img" aria-label="R8 waiting for data">
+                  <span class="pressure-channel">R8</span><strong id="voltage16">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure17" class="pressure-cell unavailable" role="img" aria-label="R9 waiting for data">
+                  <span class="pressure-channel">R9</span><strong id="voltage17">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure12" class="pressure-cell unavailable" role="img" aria-label="R4 waiting for data">
+                  <span class="pressure-channel">R4</span><strong id="voltage12">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure13" class="pressure-cell unavailable" role="img" aria-label="R5 waiting for data">
+                  <span class="pressure-channel">R5</span><strong id="voltage13">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure14" class="pressure-cell unavailable" role="img" aria-label="R6 waiting for data">
+                  <span class="pressure-channel">R6</span><strong id="voltage14">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure9" class="pressure-cell unavailable" role="img" aria-label="R1 waiting for data">
+                  <span class="pressure-channel">R1</span><strong id="voltage9">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure10" class="pressure-cell unavailable" role="img" aria-label="R2 waiting for data">
+                  <span class="pressure-channel">R2</span><strong id="voltage10">—</strong><span class="pressure-unit">V</span>
+                </div>
+                <div id="pressure11" class="pressure-cell unavailable" role="img" aria-label="R3 waiting for data">
+                  <span class="pressure-channel">R3</span><strong id="voltage11">—</strong><span class="pressure-unit">V</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-        <div class="pressure-arm-labels"><span data-i18n="pressure_arm_labels">F0 → F7</span></div>
-        <p class="pressure-near" data-i18n="pressure_near">Near body</p>
+        <p class="pressure-near" data-i18n="pressure_near">Near body ↓</p>
       </div>
       <div class="pressure-legend">
         <span data-i18n="pressure_legend_low">Low Voltage</span><div class="pressure-scale"><div class="pressure-gradient" aria-hidden="true"></div><div class="pressure-ticks"><span>0 V</span><span id="pressureMid">1.65 V</span><span id="pressureMax">3.30 V</span></div></div><span data-i18n="pressure_legend_high">High Voltage</span>
@@ -97,7 +137,7 @@
       <section class="semg-live" aria-label="sEMG live waveform">
         <div class="panel-head">
           <div><p class="eyebrow" data-i18n="eyebrow_live_waveforms">LIVE WAVEFORMS</p><h2 data-i18n="semg_chart_title">sEMG Signal Waveform</h2></div>
-          <span data-i18n="semg_chart_note">GPIO 12 · ADC2_5 · 100 ms refresh</span>
+          <span data-i18n="semg_chart_note">GPIO 32 · ADC1_CH4 · 100 ms refresh</span>
         </div>
         <div class="semg-meta">
           <span data-i18n="semg_voltage_label">sEMG Voltage</span>
@@ -107,16 +147,17 @@
         <canvas id="semgChart" class="chart semg-chart" width="1200" height="260" role="img" aria-label="sEMG live waveform"></canvas>
       </section>
       <div class="pressure-summaries">
-        <article><span data-i18n="pressure_peak">Peak Pressure Pad</span><strong id="pressurePeak">—</strong><small id="pressureDetail" data-i18n="pressure_detail">Waiting for data</small></article>
+        <article><span data-i18n="pressure_peak_left">Peak Pad · Left</span><strong id="pressurePeakLeft">—</strong><small id="pressureDetailLeft" data-i18n="pressure_detail">Waiting for data</small></article>
+        <article><span data-i18n="pressure_peak_right">Peak Pad · Right</span><strong id="pressurePeakRight">—</strong><small id="pressureDetailRight" data-i18n="pressure_detail">Waiting for data</small></article>
       </div>
       <p id="pressureNotice" class="pressure-notice" role="status" data-i18n="pressure_notice">Waiting for live data.</p>
-      <p class="pressure-footnote" data-i18n="pressure_footnote">Each block represents one FSR; color warms as voltage rises; 8 pads share one scale. Not converted to force (N) or pressure (kPa). Does not infer distribution within or between pads.</p>
+      <p class="pressure-footnote" data-i18n="pressure_footnote">Each block represents one FSR; color warms as voltage rises; all 18 pads share one scale. Not converted to force (N) or pressure (kPa). Does not infer distribution within or between pads.</p>
     </section>
     <section id="monitorView" class="duo-grid" role="tabpanel" aria-labelledby="monitorTab" hidden>
       <article class="device-pane">
-        <header class="device-banner"><strong data-i18n="device_banner">FSR Board · 8 Channels</strong><span id="summary" role="status" data-i18n="status_disconnected">Disconnected</span></header>
+        <header class="device-banner"><strong data-i18n="device_banner">FSR Board · 18 Pads + sEMG</strong><span id="summary" role="status" data-i18n="status_disconnected">Disconnected</span></header>
         <p id="detail" class="device-detail" data-i18n="no_samples">No samples</p>
-        <iframe src="device.html" title="8-Channel FSR: connection, readings and waveform" data-i18n-title="iframe_title"></iframe>
+        <iframe src="device.html" title="18-FSR board: connection, readings and waveform" data-i18n-title="iframe_title"></iframe>
       </article>
     </section>
     <section id="analysisView" class="analysis-panel panel-surface" role="tabpanel" aria-labelledby="analysisTab" hidden>
@@ -147,7 +188,7 @@
         <div id="analysisSummary" class="analysis-summary"></div>
         <div class="analysis-chart-header">
           <div id="analysisLegend" class="analysis-legend"></div>
-          <p class="analysis-chart-hint" data-i18n="analysis_chart_hint">Hover the chart for values; hover a peak marker for min/max. Peak markers come from the maximum across all 9 channels.</p>
+          <p class="analysis-chart-hint" data-i18n="analysis_chart_hint">Hover the chart for values; hover a peak marker for min/max. Peak markers come from the maximum across all 19 channels.</p>
         </div>
         <div class="analysis-chart-wrap">
           <canvas id="analysisChart" class="analysis-chart" width="1200" height="380" tabindex="0" aria-label="FSR recording chart"></canvas>

@@ -139,9 +139,10 @@ class Device(core.Acquisition):
                 write_json(folder / 'metadata.json', dict(
                     connection=self.config, board_id=self.board_id,
                     note=note, started_at_utc=datetime.now(timezone.utc).isoformat(),
-                    session_elapsed_ms=self.elapsed(), fsr_channels=core.FSR_COUNT, adc_voltage_v=core.ADC_VCC,
+                    session_elapsed_ms=self.elapsed(), fsr_channels=core.FSR_COUNT,
+                    fsr_pads=core.FSR_PAD_COUNT, semg_channel=core.SEMG_CHANNEL, adc_voltage_v=core.ADC_VCC,
                     initial_processor_state=vars(self.motion), parser_prefix_bytes=len(prefix),
-                    protocol='V3 legacy / V4 samples with optional raw IMU + V5 SH-2 events',
+                    protocol='V3/V4 legacy, V6 nineteen-channel FSR samples with optional V5 SH-2 events',
                     clock_note='PC arrival timestamps share a clock; the ESP32 clock is independent.',
                     velocity_frame='Fixed first valid quaternion of this connection/boot; angle zero is independent.',
                     software_sha256={name: hashlib.sha256((FRONTEND/name).read_bytes()).hexdigest()
@@ -332,10 +333,10 @@ class Handler(core.Handler):
                 name = parse_qs(url.query).get('name', [''])[0]
                 folder = session.data_dir / name
                 if not name or Path(name).name != name or folder.is_symlink() or folder.resolve().parent != session.data_dir.resolve() or not (folder / 'session.json').is_file():
-                    raise ValueError('记录不存在')
+                    raise ValueError('Recording not found')
                 with session.commands:
                     if session.recording and folder == session.session_dir:
-                        raise ValueError('请先停止记录，再下载完整数据')
+                        raise ValueError('Stop the recording before downloading the complete data')
                     with tempfile.TemporaryFile() as archive:
                         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
                             for item in folder.rglob('*'):
@@ -367,6 +368,8 @@ class Handler(core.Handler):
             if url.path not in ('/', '/index.html', '/device.html', '/app.js', '/duo.js', '/duo.css', '/analysis.js', '/styles.css', '/public/loc/en.json', '/public/loc/zh-CN.json', '/public/loc/zh-TW.json'):
                 return self.send_error(HTTPStatus.NOT_FOUND)
             return core.SimpleHTTPRequestHandler.do_GET(self)
+        except ConnectionError:
+            return
         except Exception as error:
             return self.send_json({'error': str(error)}, HTTPStatus.BAD_REQUEST)
 
@@ -402,6 +405,8 @@ class Handler(core.Handler):
                 else:
                     return self.send_error(HTTPStatus.NOT_FOUND)
             return self.send_json({'ok': True})
+        except ConnectionError:
+            return
         except Exception as error:
             return self.send_json({'error': str(error)}, HTTPStatus.BAD_REQUEST)
 

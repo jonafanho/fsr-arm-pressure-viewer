@@ -32,9 +32,9 @@ try:
 except ImportError:  # The demo remains usable without pyserial.
     serial = list_ports = None
 
-from protocol import Parser, encode_demo, EXTRA_FIELDS
+from protocol import (Parser, encode_demo, EXTRA_FIELDS, FSR_COUNT,
+                      FSR_PAD_COUNT, SEMG_CHANNEL)
 
-FSR_COUNT = 9
 ADC_MAX = 4095.0
 ADC_VCC = 3.3
 GRAVITY = 9.80665
@@ -45,7 +45,10 @@ VELOCITY_LINEAR_MAX_AGE_MS = 50
 VELOCITY_REPORT_MAX_DT_S = 0.06
 MAX_INTEGRATION_SECONDS = 10.0
 LIVE_RING_ROWS = 7000
-MAX_STATUS_ROWS = 1500
+# A browser poll normally returns a handful of new rows. Capping catch-up at
+# four seconds keeps a first request after connecting small enough to parse
+# quickly; the browser fills its longer chart window from later polls.
+MAX_STATUS_ROWS = 400
 
 KINEMATIC_FIELDS = [
     "radius_x_m", "radius_y_m", "radius_z_m", "radius_mag_m",
@@ -740,6 +743,12 @@ class Acquisition:
         self.record_elapsed_ms = 0.0
         self.record_error = ""
         self.last_flush_ns = 0
+        # Raw-transport diagnostics: distinguish "nothing arrived" from
+        # "bytes arrived but no frame matched", without guessing in the UI.
+        self.received_bytes = 0
+        self.received_chunks = 0
+        self.first_chunk = b""
+        self.last_rx_ns = 0
 
     def start(self, config):
         if self.active:
@@ -792,6 +801,10 @@ class Acquisition:
             self.recorded = 0
             self.record_elapsed_ms = 0.0
             self.record_error = ""
+            self.received_bytes = 0
+            self.received_chunks = 0
+            self.first_chunk = b""
+            self.last_rx_ns = 0
             self.stop_event = threading.Event()
             self.thread = threading.Thread(target=self._run, args=(connection, source), daemon=True)
             self.thread.start()
@@ -840,6 +853,12 @@ class Acquisition:
                     waiting = getattr(connection, "in_waiting", 0)
                     chunk = connection.read(min(waiting or 1, 8192))
                 with self.lock:
+                    if chunk:
+                        self.received_bytes += len(chunk)
+                        self.received_chunks += 1
+                        self.last_rx_ns = time.monotonic_ns()
+                        if len(self.first_chunk) < 64:
+                            self.first_chunk += chunk[:64 - len(self.first_chunk)]
                     self._capture_chunk(chunk or b'')
                     parsed = self.parser.push(chunk or b"")
                     if parsed:
@@ -984,7 +1003,8 @@ class Acquisition:
                 metadata = {
                     "source": self.source, "note": str(note)[:1000],
                     "started_at_utc": datetime.now(timezone.utc).isoformat(),
-                    "protocol": "RIGIDITY_V3_144_BYTE", "fsr_channels": FSR_COUNT,
+                    "protocol": "RIGIDITY_V6_152_BYTE", "fsr_channels": FSR_COUNT,
+                    "fsr_pads": FSR_PAD_COUNT, "semg_channel": SEMG_CHANNEL,
                     "sample_rate_hz_nominal": 100, "adc_voltage_v": ADC_VCC,
                     "recording_model": "Server-side streaming; rows begin after Start Recording.",
                 }
@@ -1030,12 +1050,18 @@ class Acquisition:
 
     def snapshot(self, after=0):
         with self.lock:
-            all_rows = list(self.rows)
-            cursor_dropped = bool(after and all_rows and after < all_rows[0]["index"] - 1)
-            selected = [row for row in all_rows if row["index"] > after]
-            if len(selected) > MAX_STATUS_ROWS:
-                selected = selected[-MAX_STATUS_ROWS:]
-                cursor_dropped = True
+            # Fast path for /api/status and for a client that is already caught
+            # up: do not copy the whole ring just to return no rows.
+            if after and after >= self.index:
+                selected = []
+                cursor_dropped = False
+            else:
+                all_rows = list(self.rows)
+                cursor_dropped = bool(after and all_rows and after < all_rows[0]["index"] - 1)
+                selected = [row for row in all_rows if row["index"] > after]
+                if len(selected) > MAX_STATUS_ROWS:
+                    selected = selected[-MAX_STATUS_ROWS:]
+                    cursor_dropped = True
             elapsed = ((time.monotonic_ns() - self.record_started_ns) / 1e6
                        if self.record_file else self.record_elapsed_ms)
             if len(self.rate_times) >= 2:
@@ -1043,8 +1069,9 @@ class Acquisition:
                 rate = (len(self.rate_times) - 1) / span if span > 0 else 0.0
             else:
                 rate = 0.0
-            latest = all_rows[-1] if all_rows else None
+            latest = self.rows[-1] if self.rows else None
             detail = self._quality_detail(latest)
+            first = self.first_chunk[:48]
             result = {
                 "active": self.active, "source": self.source, "error": self.error,
                 "generation": self.generation, "received": self.index,
@@ -1052,13 +1079,23 @@ class Acquisition:
                 "reboots": self.reboots, "rejected": self.parser.rejected,
                 "protocol_rejected": self.parser.protocol_rejected,
                 "sensor_faults": self.sensor_faults, "input_rate_hz": rate,
-                "retained_rows": len(all_rows), "cursor_dropped": cursor_dropped,
+                "retained_rows": len(self.rows), "cursor_dropped": cursor_dropped,
+                "port": (getattr(self, "config", {}) or {}).get("port", ""),
+                "received_bytes": self.received_bytes,
+                "received_chunks": self.received_chunks,
+                "ms_since_bytes": (round((time.monotonic_ns() - self.last_rx_ns) / 1e6, 1)
+                                   if self.last_rx_ns else None),
+                "first_bytes_hex": first.hex(),
+                "first_bytes_text": "".join(chr(value) if 32 <= value < 127 else "."
+                                            for value in first),
                 "calibration_count": self.motion.calibration_count,
                 "calibration_target": CALIBRATION_SAMPLES, "calibrated": self.motion.calibrated,
                 "can_zero": bool(self.active and self.previous_raw is not None
                                  and self.motion.display_quaternion(self.previous_raw["quaternion"]) is not None),
                 "angle_reference_set": self.motion.display_reference is not None,
                 "quality_detail": detail, "latest": latest, "rows": selected,
+                "fsr_channels": FSR_COUNT, "fsr_pads": FSR_PAD_COUNT,
+                "semg_channel": SEMG_CHANNEL,
                 "recording": self.record_file is not None, "recorded": self.recorded,
                 "recording_elapsed_ms": elapsed, "path": self.record_path,
                 "folder": self.record_folder, "data_dir": str(self.data_dir),
@@ -1070,9 +1107,17 @@ class Acquisition:
         if not self.active:
             return "Acquisition stopped"
         if latest is None:
-            return "Waiting for a valid V3/V4 frame"
+            if self.source == "demo":
+                return "Waiting for the first simulated sample"
+            if not self.received_bytes:
+                return ("Connected, but no serial bytes have arrived. Check the COM port, "
+                        "board power, and that the firmware is running.")
+            preview = "".join(chr(value) if 32 <= value < 127 else "."
+                              for value in self.first_chunk[:32])
+            return (f"Received {self.received_bytes} bytes but no valid V6 frame. "
+                    f"Check the baud rate (921600) and the firmware. First bytes: {preview}")
         if latest.get("fsr_only"):
-            return f"{FSR_COUNT} FSR live; this firmware does not stream IMU reports"
+            return f"{FSR_PAD_COUNT} FSR pads + sEMG live; this firmware does not stream IMU reports"
         code = latest.get("bno_diagnostic_code")
         if code == 2:
             return "BNO080 not detected; check SPI wiring and interface mode"
@@ -1117,14 +1162,18 @@ class Handler(SimpleHTTPRequestHandler):
 
     def send_json(self, value, status=HTTPStatus.OK):
         body = json.dumps(json_safe(value), ensure_ascii=False, allow_nan=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
         try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
             self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
+            # The browser aborted a poll (for example after its own timeout)
+            # or navigated away. Windows reports this as WinError 10053. It is
+            # not a service failure, and retrying the response only raises the
+            # same error from end_headers(), so stop quietly.
             pass
 
     def local_host(self):
@@ -1151,6 +1200,8 @@ class Handler(SimpleHTTPRequestHandler):
             if url.path not in ("/", "/index.html", "/app.js", "/styles.css"):
                 return self.send_error(HTTPStatus.NOT_FOUND)
             return super().do_GET()
+        except ConnectionError:
+            return
         except Exception as error:
             return self.send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
 
@@ -1183,6 +1234,8 @@ class Handler(SimpleHTTPRequestHandler):
                 else:
                     return self.send_error(HTTPStatus.NOT_FOUND)
             return self.send_json({"ok": True})
+        except ConnectionError:
+            return
         except Exception as error:
             return self.send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
 

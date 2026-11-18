@@ -1,9 +1,12 @@
-"""Rigidity V3/V4/V5 wire protocol for the ESP32 FSR board.
+"""Rigidity V3/V4/V5/V6 wire protocol for the ESP32 FSR board.
 
-V3 samples are 144 bytes, V4 samples are 344 bytes, and V5 events are 56 bytes.
-All are little endian and protected by CRC32/IEEE. The sample format keeps
-sixteen FSR slots for compatibility, although this hardware populates 0..8:
-eight FSR pressure pads plus the sEMG channel on GPIO 12 (ADC2 channel 5).
+V3 samples are 144 bytes, V4 samples are 344 bytes, V5 events are 56 bytes, and
+V6 samples are 152 bytes. All are little endian and protected by CRC32/IEEE.
+
+V6 carries nineteen ADC channels in a twenty-slot array: eighteen FSR pads
+(0..17, left grid L1..L9 then right grid R1..R9) plus the sEMG channel
+(index 18). V3/V4 only carry sixteen slots, so they are padded to the same
+length for the acquisition service; the UI flags them as legacy firmware.
 """
 from __future__ import annotations
 
@@ -12,13 +15,18 @@ import struct
 import zlib
 
 MAGIC = b"\xa5\x5a"
-VERSION = 3
-PAYLOAD_LENGTH = 134
-FRAME_SIZE = 144
-CRC_OFFSET = 140
-FRAME_LENGTHS = {3: 144, 4: 344, 5: 56}
+VERSION = 6
+PAYLOAD_LENGTH = 142
+FRAME_SIZE = 152
+CRC_OFFSET = 148
+FRAME_LENGTHS = {3: 144, 4: 344, 5: 56, 6: 152}
 RAW_NAMES = ('accel', 'gyro', 'mag')
-FSR_COUNT = 9
+FSR_PAD_COUNT = 18          # 2 grids x 3 x 3
+SEMG_CHANNEL = 18           # index of the sEMG channel in the frame
+FSR_COUNT = FSR_PAD_COUNT + 1
+FSR_SLOTS = 20              # uint16 slots in a V6 frame (19 used, 1 reserved)
+LEGACY_FSR_SLOTS = 16       # uint16 slots in a V3/V4 frame
+V4_RAW_CHANNELS = 8         # per-conversion V4 fields only cover 8 channels
 EXTRA_FIELDS = [
     'protocol_version', 'board_id', 'device_time_raw_us', 'raw_config_mask', 'raw_seen_mask',
     'usb_packets_dropped', 'wifi_packets_dropped', 'event_queue_dropped', 'last_event_id',
@@ -26,8 +34,8 @@ EXTRA_FIELDS = [
     'raw_gyro_temperature_counts',
     *(f'raw_{name}_{suffix}' for name in RAW_NAMES
       for suffix in ('timestamp_us', 'receipt_us', 'age_ms', 'status', 'sequence', 'fresh')),
-    *(f'fsr{ch}_adc{j}' for ch in range(FSR_COUNT) for j in range(5)),
-    *(f'fsr{ch}_sample_us' for ch in range(FSR_COUNT)),
+    *(f'fsr{ch}_adc{j}' for ch in range(V4_RAW_CHANNELS) for j in range(5)),
+    *(f'fsr{ch}_sample_us' for ch in range(V4_RAW_CHANNELS)),
 ]
 
 
@@ -53,13 +61,16 @@ def _floats(frame: bytes, offset: int, count: int) -> list[float]:
 
 
 def decode_frame(frame: bytes) -> dict:
-    """Decode one already validated V3 frame."""
+    """Decode one already validated V3/V4/V6 sample frame."""
     sample_id, raw_time_us, reset_count = struct.unpack_from("<III", frame, 6)
-    fsr_all = list(struct.unpack_from("<16H", frame, 108))
+    # V6 widens the FSR array from 16 to 20 slots; earlier versions keep 16.
+    slot_count = FSR_SLOTS if frame[2] == 6 else LEGACY_FSR_SLOTS
+    fsr_all = list(struct.unpack_from(f"<{slot_count}H", frame, 108))
+    fsr_all.extend([0] * (FSR_COUNT - len(fsr_all)))
     result = {
         'kind': 'sample', 'protocol_version': frame[2],
         "flags": frame[3],
-        # Bit 0x04 is set by the eight-FSR-only firmware. It tells the local
+        # Bit 0x04 is set by the FSR-only firmware. It tells the local
         # service not to count the intentionally empty IMU fields as faults.
         "fsr_only": bool(frame[3] & 0x04),
         "sample_id": sample_id,
@@ -155,7 +166,7 @@ class Parser:
 
 
 def encode_demo(sample_id: int, reset_count: int = 1) -> bytes:
-    """Build a realistic frame for the UI demo and protocol tests."""
+    """Build a realistic V6 frame for the UI demo and protocol tests."""
     frame = bytearray(FRAME_SIZE)
     struct.pack_into("<2sBBHIII", frame, 0, MAGIC, VERSION, 0, PAYLOAD_LENGTH,
                      sample_id & 0xFFFFFFFF, (sample_id * 10_000) & 0xFFFFFFFF,
@@ -180,9 +191,13 @@ def encode_demo(sample_id: int, reset_count: int = 1) -> bytes:
     frame[102:107] = bytes([sample_id & 0xFF] * 5)
     frame[107] = 3
     fsr = []
-    for channel in range(FSR_COUNT):
-        phase = t * (1.2 + channel * 0.07) + channel * 0.55
-        fsr.append(round(300 + channel * 55 + max(0.0, math.sin(phase)) * (850 - channel * 35)))
-    struct.pack_into("<16H", frame, 108, *(fsr + [0] * (16 - len(fsr))))
+    for channel in range(FSR_PAD_COUNT):
+        side = channel // 9
+        row, column = divmod(channel % 9, 3)
+        phase = t * (1.2 + (channel % 9) * 0.07) + side * 1.7 + row * 0.45 + column * 0.3
+        fsr.append(round(300 + (channel % 9) * 55 + max(0.0, math.sin(phase)) * (850 - (channel % 9) * 35)))
+    # sEMG is a small, faster oscillation around mid-rail.
+    fsr.append(round(2048 + 320 * math.sin(t * 11.0)))
+    struct.pack_into("<20H", frame, 108, *(fsr + [0] * (FSR_SLOTS - len(fsr))))
     struct.pack_into("<I", frame, CRC_OFFSET, zlib.crc32(frame[2:CRC_OFFSET]) & 0xFFFFFFFF)
     return bytes(frame)

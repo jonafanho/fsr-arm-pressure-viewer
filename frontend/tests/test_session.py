@@ -57,14 +57,15 @@ def raw(sample=1):
     return decode_frame(encode_demo(sample))
 
 
-def fsr_only(sample=1, values=(100, 200, 300, 400, 500, 600, 700, 800, 250)):
-    """Mirror the ESP32 nine-channel firmware frame (no IMU reports)."""
-    frame = bytearray(144)
-    struct.pack_into('<2sBBHIII', frame, 0, b'\xa5\x5a', 3, 0x0D, 134,
+def fsr_only(sample=1, values=(100, 200, 300, 400, 500, 600, 700, 800, 250,
+                                900, 901, 902, 903, 904, 905, 906, 907, 908, 555)):
+    """Mirror the ESP32 V6 eighteen-pad + sEMG firmware frame (no IMU reports)."""
+    frame = bytearray(152)
+    struct.pack_into('<2sBBHIII', frame, 0, b'\xa5\x5a', 6, 0x0D, 142,
                      sample, sample * 10000, 1)
     for index in range(5):
         struct.pack_into('<H', frame, 92 + 2*index, 0xFFFF)
-    struct.pack_into('<16H', frame, 108, *(list(values) + [0] * (16 - len(values))))
+    struct.pack_into('<20H', frame, 108, *(list(values) + [0] * (20 - len(values))))
     return crc(frame)
 
 
@@ -145,10 +146,11 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(extra['fsr7_adc0'], 1007)
         self.assertEqual(extra['wifi_packets_dropped'], 3)
 
-    def test_fsr_only_frame_populates_all_nine_channels_without_imu_faults(self):
+    def test_fsr_only_frame_populates_all_nineteen_channels_without_imu_faults(self):
         row = Parser().push(fsr_only(3))[0]
         self.assertTrue(row['fsr_only'])
-        self.assertEqual(row['fsr_raw'], [100, 200, 300, 400, 500, 600, 700, 800, 250])
+        self.assertEqual(row['fsr_raw'], [100, 200, 300, 400, 500, 600, 700, 800, 250,
+                                          900, 901, 902, 903, 904, 905, 906, 907, 908, 555])
         with tempfile.TemporaryDirectory() as directory:
             device = Device(directory)
             device.active = True
@@ -158,12 +160,32 @@ class ProtocolTests(unittest.TestCase):
             snapshot = device.snapshot(0)
         latest = snapshot['latest']
         self.assertEqual(snapshot['sensor_faults'], 0)
+        self.assertEqual(snapshot['fsr_pads'], 18)
+        self.assertEqual(snapshot['semg_channel'], 18)
         self.assertTrue(latest['fsr_only'])
         self.assertAlmostEqual(latest['F0_V'], 100 / 4095 * 3.3)
         self.assertAlmostEqual(latest['F7_V'], 800 / 4095 * 3.3)
-        self.assertAlmostEqual(latest['F8_V'], 250 / 4095 * 3.3)
-        self.assertEqual(latest['raw_fsr8_adc'], 250)
-        self.assertIn('9 FSR live', snapshot['quality_detail'])
+        self.assertAlmostEqual(latest['F17_V'], 908 / 4095 * 3.3)
+        self.assertAlmostEqual(latest['F18_V'], 555 / 4095 * 3.3)
+        self.assertEqual(latest['raw_fsr18_adc'], 555)
+        self.assertIn('18 FSR pads + sEMG live', snapshot['quality_detail'])
+
+    def test_diagnostics_distinguish_no_bytes_from_invalid_frames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            device = Device(directory)
+            device.active = True
+            device.source = 'usb'
+            snapshot = device.snapshot(0)
+            self.assertEqual(snapshot['received_bytes'], 0)
+            self.assertIn('no serial bytes', snapshot['quality_detail'])
+
+            device.received_bytes = 91200
+            device.received_chunks = 40
+            device.first_chunk = b'FSR18 V6 100Hz ready\r\n\xa5\x5a'
+            snapshot = device.snapshot(0)
+            self.assertEqual(snapshot['received_bytes'], 91200)
+            self.assertEqual(snapshot['first_bytes_text'][:9], 'FSR18 V6 ')
+            self.assertIn('91200 bytes', snapshot['quality_detail'])
 
 
 class VelocityTests(unittest.TestCase):

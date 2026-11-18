@@ -23,8 +23,8 @@ def main():
         connection.close()
     if health:
         if health.get('app') != 'fsr-single' or health.get('frontend') != str(server.FRONTEND):
-            raise SystemExit('这个端口已有其他程序，请使用 --port 指定另一个端口。')
-        print('前端已经运行，正在打开页面。原来的终端窗口需要保持开启。')
+            raise SystemExit('Another program already uses this port; choose another port with --port.')
+        print('The front end is already running; opening the page. Keep the original terminal open.')
         webbrowser.open(url)
         return
     opener = threading.Timer(1.5, webbrowser.open, args=(url,))
